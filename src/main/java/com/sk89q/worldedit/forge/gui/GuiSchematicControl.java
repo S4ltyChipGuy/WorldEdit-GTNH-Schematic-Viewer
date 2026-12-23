@@ -32,7 +32,8 @@ import com.sk89q.worldedit.session.PreviewSyncHandler;
 public class GuiSchematicControl extends GuiScreen {
 
     private static final int PANEL_WIDTH = 204;
-    private static final int PANEL_HEIGHT = 228;
+    private static final int PANEL_HEIGHT = 248;
+    private static final int TAB_OFFSET = 20;
 
     private static final int BTN_X_M10 = 1;
     private static final int BTN_X_M1 = 2;
@@ -64,6 +65,8 @@ public class GuiSchematicControl extends GuiScreen {
     private static final int BTN_SELECT_PASTED = 27;
     private static final int BTN_LOAD = 28;
     private static final int BTN_CLEAR = 29;
+    private static final int BTN_TAB_SCHEMATIC = 30;
+    private static final int BTN_TAB_SHAPES = 31;
 
     private int panelLeft;
     private int panelTop;
@@ -85,33 +88,40 @@ public class GuiSchematicControl extends GuiScreen {
         panelTop = Math.max(4, (this.height - PANEL_HEIGHT) / 2);
 
         int x0 = panelLeft + 8;
+        int yBase = panelTop + TAB_OFFSET;
 
-        addAxisRow(x0, panelTop + 30, BTN_X_M10, BTN_X_M1, BTN_X_P1, BTN_X_P10);
-        addAxisRow(x0, panelTop + 48, BTN_Y_M10, BTN_Y_M1, BTN_Y_P1, BTN_Y_P10);
-        addAxisRow(x0, panelTop + 66, BTN_Z_M10, BTN_Z_M1, BTN_Z_P1, BTN_Z_P10);
+        // Top tab bar: [Schematic] | [Shapes / Wand]
+        GuiButton tabSchem = new GuiButton(BTN_TAB_SCHEMATIC, x0, panelTop + 5, 92, 16, "\u00a7bSchematic");
+        tabSchem.enabled = false;
+        this.buttonList.add(tabSchem);
+        this.buttonList.add(new GuiButton(BTN_TAB_SHAPES, x0 + 96, panelTop + 5, 92, 16, "Shapes / Wand"));
 
-        this.buttonList.add(new GuiButton(BTN_MOVE_HERE, x0, panelTop + 88, 92, 18, "Move Here"));
-        this.buttonList.add(new GuiButton(BTN_RESET_TRANSFORM, x0 + 96, panelTop + 88, 92, 18, "Reset Rot"));
+        addAxisRow(x0, yBase + 30, BTN_X_M10, BTN_X_M1, BTN_X_P1, BTN_X_P10);
+        addAxisRow(x0, yBase + 48, BTN_Y_M10, BTN_Y_M1, BTN_Y_P1, BTN_Y_P10);
+        addAxisRow(x0, yBase + 66, BTN_Z_M10, BTN_Z_M1, BTN_Z_P1, BTN_Z_P10);
 
-        this.buttonList.add(new GuiButton(BTN_ROT_CCW, x0, panelTop + 109, 92, 18, "Rot -90\u00b0"));
-        this.buttonList.add(new GuiButton(BTN_ROT_CW, x0 + 96, panelTop + 109, 92, 18, "Rot +90\u00b0"));
+        this.buttonList.add(new GuiButton(BTN_MOVE_HERE, x0, yBase + 88, 92, 18, "Move Here"));
+        this.buttonList.add(new GuiButton(BTN_RESET_TRANSFORM, x0 + 96, yBase + 88, 92, 18, "Reset Rot"));
 
-        this.buttonList.add(new GuiButton(BTN_FLIP_EW, x0, panelTop + 130, 92, 18, "Flip E/W"));
-        this.buttonList.add(new GuiButton(BTN_FLIP_NS, x0 + 96, panelTop + 130, 92, 18, "Flip N/S"));
+        this.buttonList.add(new GuiButton(BTN_ROT_CCW, x0, yBase + 109, 92, 18, "Rot -90\u00b0"));
+        this.buttonList.add(new GuiButton(BTN_ROT_CW, x0 + 96, yBase + 109, 92, 18, "Rot +90\u00b0"));
 
-        this.buttonList.add(layerModeBtn = new GuiButton(BTN_LAYER_MODE, x0, panelTop + 151, 108, 18, ""));
-        this.buttonList.add(layerDecBtn = new GuiButton(BTN_LAYER_DEC, x0 + 112, panelTop + 151, 18, 18, "-"));
-        this.buttonList.add(layerIncBtn = new GuiButton(BTN_LAYER_INC, x0 + 170, panelTop + 151, 18, 18, "+"));
+        this.buttonList.add(new GuiButton(BTN_FLIP_EW, x0, yBase + 130, 92, 18, "Flip E/W"));
+        this.buttonList.add(new GuiButton(BTN_FLIP_NS, x0 + 96, yBase + 130, 92, 18, "Flip N/S"));
 
-        this.buttonList.add(opacityBtn = new GuiButton(BTN_OPACITY, x0, panelTop + 172, 72, 18, ""));
-        this.buttonList.add(renderModeBtn = new GuiButton(BTN_RENDER_MODE, x0 + 75, panelTop + 172, 62, 18, ""));
-        this.buttonList.add(visibleBtn = new GuiButton(BTN_VISIBLE, x0 + 140, panelTop + 172, 48, 18, ""));
+        this.buttonList.add(layerModeBtn = new GuiButton(BTN_LAYER_MODE, x0, yBase + 151, 108, 18, ""));
+        this.buttonList.add(layerDecBtn = new GuiButton(BTN_LAYER_DEC, x0 + 112, yBase + 151, 18, 18, "-"));
+        this.buttonList.add(layerIncBtn = new GuiButton(BTN_LAYER_INC, x0 + 170, yBase + 151, 18, 18, "+"));
 
-        this.buttonList.add(new GuiButton(BTN_BUILD, x0, panelTop + 193, 62, 20, "\u00a7aBUILD"));
-        this.buttonList.add(ignoreAirBtn = new GuiButton(BTN_IGNORE_AIR, x0 + 65, panelTop + 193, 25, 20, ""));
-        this.buttonList.add(selectPastedBtn = new GuiButton(BTN_SELECT_PASTED, x0 + 93, panelTop + 193, 25, 20, ""));
-        this.buttonList.add(new GuiButton(BTN_LOAD, x0 + 121, panelTop + 193, 33, 20, "Load"));
-        this.buttonList.add(new GuiButton(BTN_CLEAR, x0 + 157, panelTop + 193, 31, 20, "\u00a7cX"));
+        this.buttonList.add(opacityBtn = new GuiButton(BTN_OPACITY, x0, yBase + 172, 72, 18, ""));
+        this.buttonList.add(renderModeBtn = new GuiButton(BTN_RENDER_MODE, x0 + 75, yBase + 172, 62, 18, ""));
+        this.buttonList.add(visibleBtn = new GuiButton(BTN_VISIBLE, x0 + 140, yBase + 172, 48, 18, ""));
+
+        this.buttonList.add(new GuiButton(BTN_BUILD, x0, yBase + 193, 62, 20, "\u00a7aBUILD"));
+        this.buttonList.add(ignoreAirBtn = new GuiButton(BTN_IGNORE_AIR, x0 + 65, yBase + 193, 25, 20, ""));
+        this.buttonList.add(selectPastedBtn = new GuiButton(BTN_SELECT_PASTED, x0 + 93, yBase + 193, 25, 20, ""));
+        this.buttonList.add(new GuiButton(BTN_LOAD, x0 + 121, yBase + 193, 33, 20, "Load"));
+        this.buttonList.add(new GuiButton(BTN_CLEAR, x0 + 157, yBase + 193, 31, 20, "\u00a7cX"));
 
         syncLabels();
     }
@@ -143,7 +153,9 @@ public class GuiSchematicControl extends GuiScreen {
         for (Object obj : this.buttonList) {
             if (obj instanceof GuiButton) {
                 GuiButton btn = (GuiButton) obj;
-                if (btn.id != BTN_LOAD && btn.id != BTN_CLEAR) {
+                if (btn.id == BTN_TAB_SCHEMATIC) {
+                    btn.enabled = false;
+                } else if (btn.id != BTN_LOAD && btn.id != BTN_CLEAR && btn.id != BTN_TAB_SHAPES) {
                     btn.enabled = ready;
                 }
             }
@@ -272,6 +284,9 @@ public class GuiSchematicControl extends GuiScreen {
                 manager.clearPreview();
                 this.mc.displayGuiScreen(null);
                 return;
+            case BTN_TAB_SHAPES:
+                manager.openGui(PreviewSyncHandler.GUI_SHAPES);
+                return;
             default:
                 break;
         }
@@ -302,21 +317,22 @@ public class GuiSchematicControl extends GuiScreen {
         drawVerticalLine(panelLeft, panelTop, panelTop + PANEL_HEIGHT - 1, 0xFF3A8FB7);
         drawVerticalLine(panelLeft + PANEL_WIDTH - 1, panelTop, panelTop + PANEL_HEIGHT - 1, 0xFF3A8FB7);
 
+        int yBase = panelTop + TAB_OFFSET;
         int centerX = panelLeft + 8 + 94;
         if (snap == null) {
-            this.fontRendererObj.drawStringWithShadow("Loading preview...", panelLeft + 8, panelTop + 6, 0x7FE3FF);
+            this.fontRendererObj.drawStringWithShadow("Loading preview...", panelLeft + 8, yBase + 6, 0x7FE3FF);
             this.fontRendererObj.drawStringWithShadow(
                 this.fontRendererObj.trimStringToWidth(manager.getLoadingStatusText(), PANEL_WIDTH - 16),
                 panelLeft + 8,
-                panelTop + 17,
+                yBase + 17,
                 0xFFD479);
-            drawCenteredString(this.fontRendererObj, "X: --", centerX, panelTop + 34, 0x888888);
-            drawCenteredString(this.fontRendererObj, "Y: --", centerX, panelTop + 52, 0x888888);
-            drawCenteredString(this.fontRendererObj, "Z: --", centerX, panelTop + 70, 0x888888);
-            drawCenteredString(this.fontRendererObj, "--", panelLeft + 8 + 150, panelTop + 156, 0x888888);
+            drawCenteredString(this.fontRendererObj, "X: --", centerX, yBase + 34, 0x888888);
+            drawCenteredString(this.fontRendererObj, "Y: --", centerX, yBase + 52, 0x888888);
+            drawCenteredString(this.fontRendererObj, "Z: --", centerX, yBase + 70, 0x888888);
+            drawCenteredString(this.fontRendererObj, "--", panelLeft + 8 + 150, yBase + 156, 0x888888);
         } else {
             String title = this.fontRendererObj.trimStringToWidth(snap.getName(), PANEL_WIDTH - 16);
-            this.fontRendererObj.drawStringWithShadow(title, panelLeft + 8, panelTop + 6, 0x7FE3FF);
+            this.fontRendererObj.drawStringWithShadow(title, panelLeft + 8, yBase + 6, 0x7FE3FF);
 
             String dims;
             if (manager.isLoading()) {
@@ -333,21 +349,21 @@ public class GuiSchematicControl extends GuiScreen {
             this.fontRendererObj.drawStringWithShadow(
                 this.fontRendererObj.trimStringToWidth(dims, PANEL_WIDTH - 16),
                 panelLeft + 8,
-                panelTop + 17,
+                yBase + 17,
                 0xBBBBBB);
 
-            drawCenteredString(this.fontRendererObj, "X: " + snap.getWorldMinX(), centerX, panelTop + 34, 0xFFFFFF);
-            drawCenteredString(this.fontRendererObj, "Y: " + snap.getWorldMinY(), centerX, panelTop + 52, 0xFFFFFF);
-            drawCenteredString(this.fontRendererObj, "Z: " + snap.getWorldMinZ(), centerX, panelTop + 70, 0xFFFFFF);
+            drawCenteredString(this.fontRendererObj, "X: " + snap.getWorldMinX(), centerX, yBase + 34, 0xFFFFFF);
+            drawCenteredString(this.fontRendererObj, "Y: " + snap.getWorldMinY(), centerX, yBase + 52, 0xFFFFFF);
+            drawCenteredString(this.fontRendererObj, "Z: " + snap.getWorldMinZ(), centerX, yBase + 70, 0xFFFFFF);
 
             String layerText = manager.getLayerMode() == ClientPreviewManager.LayerMode.ALL ? "All"
                 : String.valueOf(manager.getLayerY());
-            drawCenteredString(this.fontRendererObj, layerText, panelLeft + 8 + 150, panelTop + 156, 0xDDDDDD);
+            drawCenteredString(this.fontRendererObj, layerText, panelLeft + 8 + 150, yBase + 156, 0xDDDDDD);
         }
 
         String footer = isShiftKeyDown() ? "\u00a7eShift active: x10 step  |  -a no-air  -s sel"
             : "Shift: x10 step  |  -a no-air  -s sel";
-        drawCenteredString(this.fontRendererObj, footer, panelLeft + PANEL_WIDTH / 2, panelTop + 216, 0x999999);
+        drawCenteredString(this.fontRendererObj, footer, panelLeft + PANEL_WIDTH / 2, yBase + 216, 0x999999);
 
         super.drawScreen(mouseX, mouseY, partialTicks);
     }

@@ -74,6 +74,7 @@ public class EllipsoidRegionSelector implements RegionSelector, CUIRegion {
             final EllipsoidRegionSelector ellipsoidRegionSelector = (EllipsoidRegionSelector) oldSelector;
 
             region = new EllipsoidRegion(ellipsoidRegionSelector.getIncompleteRegion());
+            started = ellipsoidRegionSelector.started;
         } else {
             Region oldRegion;
             try {
@@ -92,6 +93,7 @@ public class EllipsoidRegionSelector implements RegionSelector, CUIRegion {
                 .floor();
             region.setCenter(center);
             region.setRadius(pos2.subtract(center));
+            started = true;
         }
     }
 
@@ -107,6 +109,7 @@ public class EllipsoidRegionSelector implements RegionSelector, CUIRegion {
 
         region.setCenter(center);
         region.setRadius(radius);
+        started = true;
     }
 
     @Nullable
@@ -173,6 +176,10 @@ public class EllipsoidRegionSelector implements RegionSelector, CUIRegion {
         session.describeCUI(player);
     }
 
+    public boolean isStarted() {
+        return started || isDefined();
+    }
+
     @Override
     public boolean isDefined() {
         return started && region.getRadius()
@@ -200,6 +207,7 @@ public class EllipsoidRegionSelector implements RegionSelector, CUIRegion {
     public void clear() {
         region.setCenter(new Vector());
         region.setRadius(new Vector());
+        started = false;
     }
 
     @Override

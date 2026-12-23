@@ -37,7 +37,7 @@ public final class WorldEditConfig {
 
     /** Every category of the file. */
     static final Class<?>[] CATEGORIES = { General.class, Permissions.class, Limits.class, Tools.class, Files.class,
-        Placement.class, Preview.class };
+        Placement.class, Preview.class, Cui.class };
 
     private WorldEditConfig() {}
 
@@ -303,5 +303,40 @@ public final class WorldEditConfig {
         @Config.RangeInt(min = 20, max = 100)
         @Config.Reloadable(RELOAD)
         public static int defaultOpacity;
+    }
+
+    @Config(
+        modid = ForgeWorldEdit.MOD_ID,
+        category = "cui",
+        configSubDirectory = ForgeWorldEdit.MOD_ID,
+        filename = FILE_NAME)
+    public static final class Cui {
+
+        @Config.Comment("Enable built-in blocky voxel 3D selection preview (replaces external WorldEditCUI).")
+        @Config.DefaultBoolean(true)
+        @Config.Reloadable(RELOAD)
+        public static boolean enableNativeCui;
+
+        @Config.Comment("Automatically hide built-in selection preview when external WorldEditCUI is installed.")
+        @Config.DefaultBoolean(true)
+        @Config.Reloadable(RELOAD)
+        public static boolean autoHideIfExternalCui;
+
+        @Config.Comment("Show live dynamic blocky preview while aiming before confirming the second wand click.")
+        @Config.DefaultBoolean(true)
+        @Config.Reloadable(RELOAD)
+        public static boolean liveCursorPreview;
+
+        @Config.Comment("Default visual style for native 3D selection preview: 0=Grid, 1=Tint, 2=Grid+Tint.")
+        @Config.DefaultInt(2)
+        @Config.RangeInt(min = 0, max = 2)
+        @Config.Reloadable(RELOAD)
+        public static int defaultVisualStyle;
+
+        @Config.Comment("Maximum voxel surface cells emitted for a selection shell before coarse block stepping is used.")
+        @Config.DefaultInt(65536)
+        @Config.RangeInt(min = 1024, max = 262144)
+        @Config.Reloadable(RELOAD)
+        public static int maxVoxelSurfaceBlocks;
     }
 }

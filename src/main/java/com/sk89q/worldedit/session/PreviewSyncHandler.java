@@ -27,6 +27,7 @@ public interface PreviewSyncHandler {
     int GUI_SMART = 0;
     int GUI_BROWSER = 1;
     int GUI_CONTROL = 2;
+    int GUI_SHAPES = 3;
 
     PreviewSyncHandler NOOP = new PreviewSyncHandler() {
 
@@ -41,6 +42,9 @@ public interface PreviewSyncHandler {
 
         @Override
         public void openPreviewGui(Player player, int guiMode) {}
+
+        @Override
+        public void syncSelection(Player player, LocalSession session) {}
     };
 
     void syncFullPreview(Player player, LocalSession session);
@@ -50,4 +54,6 @@ public interface PreviewSyncHandler {
     void clearClientPreview(Player player);
 
     void openPreviewGui(Player player, int guiMode);
+
+    void syncSelection(Player player, LocalSession session);
 }

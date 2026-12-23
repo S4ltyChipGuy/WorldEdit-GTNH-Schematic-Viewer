@@ -496,9 +496,12 @@ public class ClientPreviewManager {
             guiId = GuiHandler.SCHEMATIC_BROWSER_ID;
         } else if (guiMode == PreviewSyncHandler.GUI_CONTROL) {
             guiId = GuiHandler.SCHEMATIC_CONTROL_ID;
+        } else if (guiMode == PreviewSyncHandler.GUI_SHAPES) {
+            guiId = GuiHandler.SHAPE_SELECTION_ID;
         } else {
             guiId = (hasActivePreview() || isLoading()) ? GuiHandler.SCHEMATIC_CONTROL_ID
-                : GuiHandler.SCHEMATIC_BROWSER_ID;
+                : (ClientSelectionManager.getInstance()
+                    .shouldDefaultToShapesTab(mc) ? GuiHandler.SHAPE_SELECTION_ID : GuiHandler.SCHEMATIC_BROWSER_ID);
         }
         mc.thePlayer.openGui(ForgeWorldEdit.inst, guiId, mc.theWorld, 0, 0, 0);
     }
@@ -506,6 +509,12 @@ public class ClientPreviewManager {
     public void handleSmartKey() {
         if (hasActivePreview() || isLoading()) {
             openGui(PreviewSyncHandler.GUI_CONTROL);
+            return;
+        }
+        Minecraft mc = Minecraft.getMinecraft();
+        if (ClientSelectionManager.getInstance()
+            .shouldDefaultToShapesTab(mc)) {
+            openGui(PreviewSyncHandler.GUI_SHAPES);
             return;
         }
         PreviewNetwork.CHANNEL

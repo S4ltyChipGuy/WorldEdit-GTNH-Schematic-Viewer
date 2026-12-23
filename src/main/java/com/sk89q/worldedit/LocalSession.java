@@ -768,6 +768,7 @@ public class LocalSession {
         checkNotNull(actor);
         checkNotNull(event);
 
+        notifyNativeSelectionSync(actor);
         if (hasCUISupport) {
             actor.dispatchCUIEvent(event);
         }
@@ -792,6 +793,7 @@ public class LocalSession {
     public void dispatchCUISelection(Actor actor) {
         checkNotNull(actor);
 
+        notifyNativeSelectionSync(actor);
         if (!hasCUISupport) {
             return;
         }
@@ -818,6 +820,7 @@ public class LocalSession {
     public void describeCUI(Actor actor) {
         checkNotNull(actor);
 
+        notifyNativeSelectionSync(actor);
         if (!hasCUISupport) {
             return;
         }
@@ -831,6 +834,13 @@ public class LocalSession {
                 tempSel.describeCUI(this, actor);
             }
 
+        }
+    }
+
+    private void notifyNativeSelectionSync(Actor actor) {
+        WorldEdit we = WorldEdit.getInstance();
+        if (we != null) {
+            we.notifySelectionChanged(actor, this);
         }
     }
 

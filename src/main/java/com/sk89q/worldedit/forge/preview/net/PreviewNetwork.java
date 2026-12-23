@@ -26,7 +26,7 @@ import cpw.mods.fml.relauncher.Side;
 public final class PreviewNetwork {
 
     public static final String CHANNEL_NAME = "WEPreview";
-    public static final int PROTOCOL_VERSION = 2;
+    public static final int PROTOCOL_VERSION = 3;
     public static final SimpleNetworkWrapper CHANNEL = NetworkRegistry.INSTANCE.newSimpleChannel(CHANNEL_NAME);
 
     private static boolean initialized;
@@ -50,5 +50,7 @@ public final class PreviewNetwork {
         CHANNEL.registerMessage(PacketPreviewAnchor.Handler.class, PacketPreviewAnchor.class, 5, Side.CLIENT);
         CHANNEL.registerMessage(PacketPreviewAction.Handler.class, PacketPreviewAction.class, 6, Side.SERVER);
         CHANNEL.registerMessage(PacketOpenPreviewGui.Handler.class, PacketOpenPreviewGui.class, 7, Side.CLIENT);
+        CHANNEL.registerMessage(PacketSelectionSync.Handler.class, PacketSelectionSync.class, 8, Side.CLIENT);
+        CHANNEL.registerMessage(PacketSelectionAction.Handler.class, PacketSelectionAction.class, 9, Side.SERVER);
     }
 }

@@ -242,6 +242,15 @@ public class WorldEdit {
     }
 
     /**
+     * Notify the active preview sync handler that a player's region selection may have changed.
+     */
+    public void notifySelectionChanged(Actor actor, LocalSession session) {
+        if (previewSyncHandler != null && actor instanceof Player) {
+            previewSyncHandler.syncSelection((Player) actor, session);
+        }
+    }
+
+    /**
      * Gets the path to a file. This method will check to see if the filename
      * has valid characters and has an extension. It also prevents directory
      * traversal exploits by checking the root directory and the file directory.

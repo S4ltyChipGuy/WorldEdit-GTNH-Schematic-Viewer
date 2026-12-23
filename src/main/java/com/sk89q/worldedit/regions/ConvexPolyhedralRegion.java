@@ -174,6 +174,9 @@ public class ConvexPolyhedralRegion extends AbstractRegion {
 
             // Remove the triangle from the mesh
             it.remove();
+            if (lastTriangle == triangle) {
+                lastTriangle = null;
+            }
 
             // ...and remember its edges
             for (int i = 0; i < 3; ++i) {

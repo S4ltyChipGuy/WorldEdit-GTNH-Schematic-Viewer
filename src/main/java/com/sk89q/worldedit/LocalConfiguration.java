@@ -82,6 +82,11 @@ public abstract class LocalConfiguration {
     public boolean autoPreviewOnCopy = true;
     public int maxPreviewBlocks = 33554432;
     public int previewDefaultOpacity = 70;
+    public boolean enableNativeCui = true;
+    public boolean autoHideIfExternalCui = true;
+    public boolean liveCursorPreview = true;
+    public int defaultCuiVisualStyle = 2;
+    public int maxVoxelSurfaceBlocks = 65536;
 
     /**
      * Load the configuration.

@@ -38,6 +38,7 @@ import javax.annotation.Nullable;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.server.MinecraftServer;
 
+import com.google.common.base.Optional;
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.EmptyClipboardException;
 import com.sk89q.worldedit.IncompleteRegionException;
@@ -47,10 +48,14 @@ import com.sk89q.worldedit.Vector;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.command.ClipboardCommands;
+import com.sk89q.worldedit.command.HistoryCommands;
 import com.sk89q.worldedit.command.PreviewCommands;
 import com.sk89q.worldedit.command.SchematicCommands;
 import com.sk89q.worldedit.entity.Player;
+import com.sk89q.worldedit.extension.input.NoMatchException;
+import com.sk89q.worldedit.extension.input.ParserContext;
 import com.sk89q.worldedit.extension.platform.Actor;
+import com.sk89q.worldedit.extension.platform.permission.ActorSelectorLimits;
 import com.sk89q.worldedit.forge.ForgeWorldEdit;
 import com.sk89q.worldedit.forge.preview.net.PacketLoadSchematic;
 import com.sk89q.worldedit.forge.preview.net.PacketOpenPreviewGui;
@@ -59,12 +64,31 @@ import com.sk89q.worldedit.forge.preview.net.PacketPreviewAnchor;
 import com.sk89q.worldedit.forge.preview.net.PacketPreviewChunk;
 import com.sk89q.worldedit.forge.preview.net.PacketPreviewHello;
 import com.sk89q.worldedit.forge.preview.net.PacketSchematicList;
+import com.sk89q.worldedit.forge.preview.net.PacketSelectionAction;
+import com.sk89q.worldedit.forge.preview.net.PacketSelectionSync;
 import com.sk89q.worldedit.forge.preview.net.PreviewNetwork;
+import com.sk89q.worldedit.function.RegionMaskingFilter;
+import com.sk89q.worldedit.function.block.BlockReplace;
+import com.sk89q.worldedit.function.mask.AbstractMask;
+import com.sk89q.worldedit.function.mask.Mask;
+import com.sk89q.worldedit.function.mask.Mask2D;
+import com.sk89q.worldedit.function.operation.Operation;
+import com.sk89q.worldedit.function.pattern.Pattern;
+import com.sk89q.worldedit.function.visitor.RegionVisitor;
 import com.sk89q.worldedit.regions.Region;
+import com.sk89q.worldedit.regions.RegionSelector;
+import com.sk89q.worldedit.regions.selector.ConvexPolyhedralRegionSelector;
+import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
+import com.sk89q.worldedit.regions.selector.CylinderRegionSelector;
+import com.sk89q.worldedit.regions.selector.EllipsoidRegionSelector;
+import com.sk89q.worldedit.regions.selector.ExtendingCuboidRegionSelector;
+import com.sk89q.worldedit.regions.selector.Polygonal2DRegionSelector;
+import com.sk89q.worldedit.regions.selector.SphereRegionSelector;
 import com.sk89q.worldedit.session.ClipboardHolder;
 import com.sk89q.worldedit.session.PreviewSyncHandler;
 import com.sk89q.worldedit.session.SchematicPreviewState;
 import com.sk89q.worldedit.session.request.Request;
+import com.sk89q.worldedit.util.operation.OperationCompletion;
 import com.sk89q.worldedit.util.operation.OperationScheduler;
 
 import cpw.mods.fml.common.FMLCommonHandler;
@@ -92,6 +116,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
 
     private final ForgeWorldEdit mod;
     private final Set<UUID> capablePlayers = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> dirtySelections = ConcurrentHashMap.newKeySet();
     private final Map<UUID, PlayerPipeline> pipelines = new ConcurrentHashMap<UUID, PlayerPipeline>();
     private final Queue<Runnable> serverTasks = new ConcurrentLinkedQueue<Runnable>();
     private final ExecutorService executor = Executors.newSingleThreadExecutor(new ThreadFactory() {
@@ -132,6 +157,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         executor.shutdownNow();
         serverTasks.clear();
         pipelines.clear();
+        dirtySelections.clear();
         capablePlayers.clear();
     }
 
@@ -314,6 +340,17 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         PreviewNetwork.CHANNEL.sendTo(new PacketOpenPreviewGui((byte) guiMode), mp);
     }
 
+    @Override
+    public void syncSelection(Player player, LocalSession session) {
+        if (player == null) {
+            return;
+        }
+        UUID uuid = player.getUniqueId();
+        if (capablePlayers.contains(uuid)) {
+            dirtySelections.add(uuid);
+        }
+    }
+
     // ------------------------------------------------------------------ Forge Events
 
     @SubscribeEvent
@@ -328,6 +365,15 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
                 task.run();
             } catch (RuntimeException e) {
                 logger.log(Level.WARNING, "Preview server task failed", e);
+            }
+        }
+
+        if (!dirtySelections.isEmpty()) {
+            java.util.Iterator<UUID> it = dirtySelections.iterator();
+            while (it.hasNext()) {
+                UUID uuid = it.next();
+                it.remove();
+                sendSelectionSnapshot(uuid);
             }
         }
 
@@ -354,12 +400,24 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
     }
 
     @SubscribeEvent
+    public void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.player == null) {
+            return;
+        }
+        UUID uuid = event.player.getUniqueID();
+        if (capablePlayers.contains(uuid)) {
+            dirtySelections.add(uuid);
+        }
+    }
+
+    @SubscribeEvent
     public void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.player == null) {
             return;
         }
         UUID uuid = event.player.getUniqueID();
         capablePlayers.remove(uuid);
+        dirtySelections.remove(uuid);
         PlayerPipeline pipeline = pipelines.remove(uuid);
         if (pipeline != null) {
             pipeline.generation.incrementAndGet();
@@ -376,6 +434,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         }
         final UUID uuid = mp.getUniqueID();
         handler.capablePlayers.add(uuid);
+        handler.dirtySelections.add(uuid);
         handler.serverTasks.offer(() -> {
             if (activeInstance != handler) {
                 return;
@@ -433,6 +492,20 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         handler.serverTasks.offer(() -> {
             if (activeInstance == handler) {
                 handler.processAction(uuid, msg);
+            }
+        });
+    }
+
+    public static void handleSelectionAction(EntityPlayerMP mp, PacketSelectionAction msg) {
+        ForgePreviewSyncHandler handler = activeInstance;
+        if (handler == null) {
+            return;
+        }
+        final UUID uuid = mp.getUniqueID();
+        handler.capablePlayers.add(uuid);
+        handler.serverTasks.offer(() -> {
+            if (activeInstance == handler) {
+                handler.processSelectionAction(uuid, msg);
             }
         });
     }
@@ -700,6 +773,210 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
             boolean ignoreAir = (flags & PacketPreviewAction.BUILD_FLAG_IGNORE_AIR) != 0;
             boolean selectPasted = (flags & PacketPreviewAction.BUILD_FLAG_SELECT_PASTED) != 0;
             PreviewCommands.build(we, player, session, editSession, ignoreAir, selectPasted);
+        } finally {
+            scheduler.whenFinished(player, editSession, () -> {
+                session.remember(editSession);
+                we.flushBlockBag(player, editSession);
+            });
+        }
+    }
+
+    private void sendSelectionSnapshot(UUID uuid) {
+        EntityPlayerMP mp = findPlayer(uuid);
+        if (mp == null || mp.playerNetServerHandler == null || !capablePlayers.contains(uuid)) {
+            return;
+        }
+        WorldEdit we = WorldEdit.getInstance();
+        Player player = wrapPlayer(mp);
+        LocalSession session = we.getSessionManager()
+            .get(player);
+        RegionSelector selector = session.getRegionSelector(player.getWorld());
+        SelectionSnapshot snapshot = SelectionSnapshot.fromSelector(selector, mp.dimension);
+        PreviewNetwork.CHANNEL.sendTo(new PacketSelectionSync(snapshot), mp);
+    }
+
+    private void processSelectionAction(UUID uuid, PacketSelectionAction msg) {
+        EntityPlayerMP mp = findPlayer(uuid);
+        if (mp == null || mp.playerNetServerHandler == null) {
+            return;
+        }
+        WorldEdit we = WorldEdit.getInstance();
+        Player player = wrapPlayer(mp);
+        LocalSession session = we.getSessionManager()
+            .get(player);
+
+        try {
+            switch (msg.getAction()) {
+                case PacketSelectionAction.ACTION_SET_MODE:
+                    executeSetSelectionMode(player, session, msg.getMode());
+                    break;
+                case PacketSelectionAction.ACTION_FILL:
+                    if (!checkAnyPermission(player, "worldedit.region.set")) return;
+                    executeSelectionFill(we, player, session, msg.getPattern(), false);
+                    break;
+                case PacketSelectionAction.ACTION_HOLLOW:
+                    if (!checkAnyPermission(
+                        player,
+                        "worldedit.region.set|worldedit.region.faces|worldedit.region.walls")) return;
+                    executeSelectionFill(we, player, session, msg.getPattern(), true);
+                    break;
+                case PacketSelectionAction.ACTION_CLEAR:
+                    if (!checkAnyPermission(player, "worldedit.region.set")) return;
+                    executeSelectionFill(we, player, session, "air", false);
+                    break;
+                case PacketSelectionAction.ACTION_UNDO:
+                    if (!checkAnyPermission(player, "worldedit.history.undo")) return;
+                    new HistoryCommands(we).undo(player, session, 1, null);
+                    break;
+                case PacketSelectionAction.ACTION_DESELECT:
+                    session.getRegionSelector(player.getWorld())
+                        .clear();
+                    session.dispatchCUISelection(player);
+                    dirtySelections.add(uuid);
+                    player.print("Selection cleared.");
+                    break;
+                case PacketSelectionAction.ACTION_REQUEST_SYNC:
+                    dirtySelections.add(uuid);
+                    break;
+                default:
+                    break;
+            }
+        } catch (WorldEditException e) {
+            player.printError(describeError(e));
+        }
+    }
+
+    private void executeSetSelectionMode(Player player, LocalSession session, byte mode) {
+        com.sk89q.worldedit.world.World world = player.getWorld();
+        RegionSelector oldSelector = session.getRegionSelector(world);
+        RegionSelector selector;
+        switch (mode) {
+            case SelectionSnapshot.MODE_EXTEND:
+                selector = new ExtendingCuboidRegionSelector(oldSelector);
+                player.print("Cuboid: left click for a starting point, right click to extend");
+                break;
+            case SelectionSnapshot.MODE_SPHERE:
+                selector = new SphereRegionSelector(oldSelector);
+                player.print("Sphere selector: left click=center, right click to set radius");
+                break;
+            case SelectionSnapshot.MODE_ELLIPSOID:
+                selector = new EllipsoidRegionSelector(oldSelector);
+                player.print("Ellipsoid selector: left click=center, right click to extend");
+                break;
+            case SelectionSnapshot.MODE_CYLINDER:
+                selector = new CylinderRegionSelector(oldSelector);
+                player.print("Cylindrical selector: Left click=center, right click to extend.");
+                break;
+            case SelectionSnapshot.MODE_POLY: {
+                selector = new Polygonal2DRegionSelector(oldSelector);
+                player.print("2D polygon selector: Left/right click to add a point.");
+                Optional<Integer> limit = ActorSelectorLimits.forActor(player)
+                    .getPolygonVertexLimit();
+                if (limit.isPresent()) {
+                    player.print(limit.get() + " points maximum.");
+                }
+                break;
+            }
+            case SelectionSnapshot.MODE_CONVEX: {
+                selector = new ConvexPolyhedralRegionSelector(oldSelector);
+                player.print("Convex polyhedral selector: Left click=First vertex, right click to add more.");
+                Optional<Integer> limit = ActorSelectorLimits.forActor(player)
+                    .getPolyhedronVertexLimit();
+                if (limit.isPresent()) {
+                    player.print(limit.get() + " points maximum.");
+                }
+                break;
+            }
+            case SelectionSnapshot.MODE_CUBOID:
+            default:
+                selector = new CuboidRegionSelector(oldSelector);
+                player.print("Cuboid: left click for point 1, right click for point 2");
+                break;
+        }
+        session.setRegionSelector(world, selector);
+        session.dispatchCUISelection(player);
+        dirtySelections.add(player.getUniqueId());
+    }
+
+    private void executeSelectionFill(WorldEdit we, Player player, LocalSession session, String rawPattern,
+        boolean hollowOnly) throws WorldEditException {
+        OperationScheduler scheduler = we.getOperationScheduler();
+        if (scheduler.queuedJobs(player.getUniqueId()) >= OperationScheduler.MAX_QUEUED_JOBS) {
+            player.printError(OperationScheduler.TOO_MANY_QUEUED);
+            return;
+        }
+        if (session.isHistoryHeld()) {
+            player.printError(OperationScheduler.HISTORY_HELD);
+            return;
+        }
+
+        Region selection;
+        try {
+            selection = session.getSelection(player.getWorld())
+                .clone();
+        } catch (IncompleteRegionException e) {
+            player.printError("Make a complete selection first.");
+            return;
+        }
+
+        String patternInput = rawPattern != null ? rawPattern.trim() : "";
+        if (patternInput.isEmpty()) {
+            patternInput = "hand";
+        }
+
+        ParserContext ctx = new ParserContext();
+        ctx.setActor(player);
+        ctx.setWorld(player.getWorld());
+        ctx.setSession(session);
+        Pattern pattern;
+        try {
+            pattern = we.getPatternFactory()
+                .parseFromInput(patternInput, ctx);
+        } catch (NoMatchException e) {
+            player.printError(e.getMessage());
+            return;
+        }
+
+        Request.reset();
+        EditSession editSession = session.createEditSession(player);
+        editSession.enableQueue();
+        try {
+            final Region targetRegion = selection;
+            BlockReplace replace = new BlockReplace(editSession, pattern);
+            Operation op;
+            if (hollowOnly) {
+                Mask boundaryMask = new AbstractMask() {
+
+                    @Override
+                    public boolean test(Vector vector) {
+                        return VoxelShellBuilder.isOnRegionBoundary(targetRegion, vector);
+                    }
+
+                    @Nullable
+                    @Override
+                    public Mask2D toMask2D() {
+                        return null;
+                    }
+                };
+                op = new RegionVisitor(targetRegion, new RegionMaskingFilter(boundaryMask, replace));
+            } else {
+                op = new RegionVisitor(targetRegion, replace);
+            }
+            final RegionVisitor visitor = (RegionVisitor) op;
+            final String label = hollowOnly ? "Hollow shell"
+                : ("air".equalsIgnoreCase(patternInput) ? "Clear" : "Fill");
+            scheduler.submit(player, editSession, op, new OperationCompletion() {
+
+                @Override
+                public void onSuccess() {
+                    player.print(label + " completed (" + visitor.getAffected() + " block(s) affected).");
+                }
+
+                @Override
+                public void onFailure(WorldEditException e) {
+                    player.printError(describeError(e));
+                }
+            });
         } finally {
             scheduler.whenFinished(player, editSession, () -> {
                 session.remember(editSession);

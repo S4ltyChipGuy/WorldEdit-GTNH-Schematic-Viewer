@@ -44,6 +44,8 @@ public class GuiSchematicBrowser extends GuiScreen {
     private static final int BTN_REFRESH = 3;
     private static final int BTN_CONTROLS = 4;
     private static final int BTN_COPY_SEL = 5;
+    private static final int BTN_TAB_SCHEMATIC = 6;
+    private static final int BTN_TAB_SHAPES = 7;
 
     private GuiTextField searchField;
     private GuiButton loadButton;
@@ -75,22 +77,35 @@ public class GuiSchematicBrowser extends GuiScreen {
         this.buttonList.clear();
 
         panelWidth = Math.min(368, this.width - 16);
-        panelHeight = Math.min(224, this.height - 16);
+        panelHeight = Math.min(242, this.height - 16);
         panelLeft = (this.width - panelWidth) / 2;
         panelTop = (this.height - panelHeight) / 2;
 
+        int tabW = (panelWidth - 20) / 2;
+        GuiButton tabSchem = new GuiButton(
+            BTN_TAB_SCHEMATIC,
+            panelLeft + 8,
+            panelTop + 5,
+            tabW,
+            16,
+            "\u00a7bSchematic");
+        tabSchem.enabled = false;
+        this.buttonList.add(tabSchem);
+        this.buttonList
+            .add(new GuiButton(BTN_TAB_SHAPES, panelLeft + 12 + tabW, panelTop + 5, tabW, 16, "Shapes / Wand"));
+
         listLeft = panelLeft + 8;
-        listTop = panelTop + 44;
+        listTop = panelTop + 62;
         listWidth = panelWidth - 16;
-        listHeight = panelHeight - 76;
+        listHeight = panelHeight - 94;
 
         String prevSearch = searchField != null ? searchField.getText() : lastQuery;
-        searchField = new GuiTextField(this.fontRendererObj, panelLeft + 8, panelTop + 21, panelWidth - 74, 16);
+        searchField = new GuiTextField(this.fontRendererObj, panelLeft + 8, panelTop + 39, panelWidth - 74, 16);
         searchField.setMaxStringLength(128);
         searchField.setFocused(true);
         searchField.setText(prevSearch);
 
-        this.buttonList.add(new GuiButton(BTN_REFRESH, panelLeft + panelWidth - 62, panelTop + 20, 54, 18, "Refresh"));
+        this.buttonList.add(new GuiButton(BTN_REFRESH, panelLeft + panelWidth - 62, panelTop + 38, 54, 18, "Refresh"));
 
         int bottomY = panelTop + panelHeight - 24;
         int avail = panelWidth - 16;
@@ -216,6 +231,9 @@ public class GuiSchematicBrowser extends GuiScreen {
             case BTN_CLOSE:
                 this.mc.displayGuiScreen(null);
                 break;
+            case BTN_TAB_SHAPES:
+                manager.openGui(PreviewSyncHandler.GUI_SHAPES);
+                return;
             case BTN_LOAD:
                 loadSelected();
                 break;
@@ -334,7 +352,7 @@ public class GuiSchematicBrowser extends GuiScreen {
         drawVerticalLine(panelLeft, panelTop, panelTop + panelHeight - 1, 0xFF3A8FB7);
         drawVerticalLine(panelLeft + panelWidth - 1, panelTop, panelTop + panelHeight - 1, 0xFF3A8FB7);
 
-        this.fontRendererObj.drawStringWithShadow("WorldEdit Schematic Viewer", panelLeft + 8, panelTop + 7, 0x7FE3FF);
+        this.fontRendererObj.drawStringWithShadow("WorldEdit Schematic Viewer", panelLeft + 8, panelTop + 25, 0x7FE3FF);
 
         ClientPreviewManager manager = ClientPreviewManager.getInstance();
         String countText = manager.isSchematicListLoaded() ? filteredEntries.size() + " / "
@@ -343,7 +361,7 @@ public class GuiSchematicBrowser extends GuiScreen {
             : "Loading...";
         int countWidth = this.fontRendererObj.getStringWidth(countText);
         this.fontRendererObj
-            .drawStringWithShadow(countText, panelLeft + panelWidth - countWidth - 8, panelTop + 7, 0xAAAAAA);
+            .drawStringWithShadow(countText, panelLeft + panelWidth - countWidth - 8, panelTop + 25, 0xAAAAAA);
 
         if (searchField != null) {
             searchField.drawTextBox();
