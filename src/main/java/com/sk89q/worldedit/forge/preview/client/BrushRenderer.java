@@ -16,6 +16,10 @@
 
 package com.sk89q.worldedit.forge.preview.client;
 
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -24,6 +28,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.renderer.GLAllocation;
+import net.minecraft.client.renderer.RenderBlocks;
 import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.entity.RenderItem;
@@ -42,6 +47,7 @@ import org.lwjgl.opengl.GLContext;
 import com.sk89q.worldedit.forge.KeyHandler;
 import com.sk89q.worldedit.forge.WorldEditConfig;
 import com.sk89q.worldedit.forge.preview.BrushSnapshot;
+import com.sk89q.worldedit.forge.preview.PreviewSnapshot;
 import com.sk89q.worldedit.forge.preview.SelectionSnapshot;
 import com.sk89q.worldedit.forge.preview.VoxelShellBuilder;
 import com.sk89q.worldedit.forge.preview.VoxelShellBuilder.VoxelShell;
@@ -68,6 +74,13 @@ public class BrushRenderer {
     private static final float[] COLOR_HOLLOW = { 0.68F, 0.48F, 1.00F };
     private static final float[] COLOR_DEFAULT = { 0.24F, 0.92F, 0.62F };
 
+    private final List<PreviewRenderSection> clipSections = new ArrayList<PreviewRenderSection>();
+    private final Set<Integer> brokenRenderBlockIds = new HashSet<Integer>();
+    private PreviewSnapshot cachedClipSnapshot;
+    private int cachedClipGen = -1;
+    private PreviewBlockAccess cachedClipAccess;
+    private RenderBlocks cachedClipRenderBlocks;
+
     private BrushSnapshot.Entry lastEntry;
     private String lastCacheKey;
     private int lastMaxSurface = -1;
@@ -87,6 +100,7 @@ public class BrushRenderer {
 
         if (mc.theWorld == null || mc.renderViewEntity == null) {
             disposeLists();
+            disposeClipSections();
             lastEntry = null;
             lastCacheKey = null;
             lastTarget = null;
@@ -97,6 +111,7 @@ public class BrushRenderer {
         BrushSnapshot.Entry entry = manager.getHeldBrush(mc);
         if (entry == null) {
             disposeLists();
+            disposeClipSections();
             lastEntry = null;
             lastCacheKey = null;
             lastTarget = null;
@@ -110,6 +125,16 @@ public class BrushRenderer {
         if (!manager.isBrushPreviewEnabled() || target == null) {
             return;
         }
+
+        // Clipboard brush with real 3D block preview data
+        if (entry.getBrushKind() == BrushSnapshot.KIND_CLIPBOARD) {
+            PreviewSnapshot clipSnap = manager.getClipboardPreview(entry.getItemId());
+            if (clipSnap != null && clipSnap.isBlocksIncluded()) {
+                renderClipboardBlocks(mc, manager, entry, clipSnap, target, event.partialTicks);
+                return;
+            }
+        }
+        disposeClipSections();
 
         int maxSurface = WorldEditConfig.Cui.maxVoxelSurfaceBlocks;
         if (entry != lastEntry || maxSurface != lastMaxSurface) {
@@ -204,25 +229,33 @@ public class BrushRenderer {
                 }
             }
 
-            // 2) Crisp block-aligned wireframe grid + subtle X-Ray + aimed center box
+            // 2) Crisp block-aligned wireframe grid (subtle on ghost textures so real blocks pop cleanly)
             if (style == BrushVisualStyle.GRID || style == BrushVisualStyle.GHOST_GRID) {
                 GL11.glDisable(GL11.GL_TEXTURE_2D);
                 GL11.glEnable(GL11.GL_BLEND);
                 GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
                 GL11.glDepthMask(false);
 
+                boolean subtleGhostGrid = (style == BrushVisualStyle.GHOST_GRID && cachedHasTextureList);
                 GL11.glEnable(GL11.GL_DEPTH_TEST);
                 GL11.glDepthFunc(GL11.GL_LEQUAL);
-                GL11.glLineWidth(2.0F);
-                GL11.glColor4f(r, g, b, 0.85F);
-                GL11.glCallList(displayListBase + 2);
+                if (subtleGhostGrid) {
+                    GL11.glLineWidth(1.0F);
+                    GL11.glColor4f(r, g, b, 0.30F);
+                    GL11.glCallList(displayListBase + 2);
+                } else {
+                    GL11.glLineWidth(2.0F);
+                    GL11.glColor4f(r, g, b, 0.85F);
+                    GL11.glCallList(displayListBase + 2);
 
-                GL11.glDisable(GL11.GL_DEPTH_TEST);
-                GL11.glLineWidth(1.0F);
-                GL11.glColor4f(r, g, b, 0.22F);
-                GL11.glCallList(displayListBase + 2);
+                    GL11.glDisable(GL11.GL_DEPTH_TEST);
+                    GL11.glLineWidth(1.0F);
+                    GL11.glColor4f(r, g, b, 0.22F);
+                    GL11.glCallList(displayListBase + 2);
+                }
 
                 // Gold highlight around the aimed center block (0, 0, 0)
+                GL11.glDisable(GL11.GL_DEPTH_TEST);
                 GL11.glLineWidth(2.2F);
                 GL11.glColor4f(1.0F, 0.85F, 0.18F, 0.90F);
                 emitBoxLines(Tessellator.instance, 0, 0, 0, 1);
@@ -241,6 +274,229 @@ public class BrushRenderer {
             GL11.glPopAttrib();
             GL11.glPopMatrix();
         }
+    }
+
+    private void renderClipboardBlocks(Minecraft mc, ClientBrushManager manager, BrushSnapshot.Entry entry,
+        PreviewSnapshot clipSnap, TargetHit target, float partialTicks) {
+        int clipGen = manager.getClipboardPreviewGeneration();
+        if (clipSnap != cachedClipSnapshot || clipGen != cachedClipGen) {
+            rebuildClipSections(clipSnap);
+            cachedClipSnapshot = clipSnap;
+            cachedClipGen = clipGen;
+        }
+
+        EntityLivingBase view = mc.renderViewEntity;
+        double camX = view.lastTickPosX + (view.posX - view.lastTickPosX) * partialTicks;
+        double camY = view.lastTickPosY + (view.posY - view.lastTickPosY) * partialTicks;
+        double camZ = view.lastTickPosZ + (view.posZ - view.lastTickPosZ) * partialTicks;
+
+        double ox = target.x + entry.getClipOffsetX() - camX;
+        double oy = target.y + entry.getClipOffsetY() - camY;
+        double oz = target.z + entry.getClipOffsetZ() - camZ;
+
+        // Compile dirty sections lazily (fast budget)
+        if (cachedClipAccess != null && cachedClipRenderBlocks != null) {
+            long deadline = System.nanoTime() + 6L * 1000L * 1000L;
+            for (PreviewRenderSection section : clipSections) {
+                if (section.isDirty()) {
+                    try {
+                        section.compile(cachedClipAccess, cachedClipRenderBlocks, brokenRenderBlockIds);
+                    } catch (Throwable t) {
+                        logger.log(Level.FINE, "Failed compiling clipboard brush section", t);
+                    }
+                    if (System.nanoTime() >= deadline) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        BrushVisualStyle style = manager.getVisualStyle();
+        float opacity = manager.getGhostOpacity();
+
+        GL11.glPushMatrix();
+        GL11.glPushAttrib(
+            GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT
+                | GL11.GL_DEPTH_BUFFER_BIT
+                | GL11.GL_LINE_BIT
+                | GL11.GL_POLYGON_BIT);
+        try {
+            GL11.glTranslated(ox, oy, oz);
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glDisable(GL11.GL_CULL_FACE);
+
+            if ((style == BrushVisualStyle.GHOST || style == BrushVisualStyle.GHOST_GRID) && !clipSections.isEmpty()) {
+                mc.getTextureManager()
+                    .bindTexture(TextureMap.locationBlocksTexture);
+                GL11.glEnable(GL11.GL_TEXTURE_2D);
+                GL11.glEnable(GL11.GL_ALPHA_TEST);
+                GL11.glAlphaFunc(GL11.GL_GREATER, 0.1F);
+                GL11.glEnable(GL11.GL_DEPTH_TEST);
+                GL11.glDepthFunc(GL11.GL_LEQUAL);
+                GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
+                GL11.glPolygonOffset(-1.0F, -1.0F);
+                RenderHelper.disableStandardItemLighting();
+
+                if (GLContext.getCapabilities().OpenGL14) {
+                    GL11.glDisable(GL11.GL_BLEND);
+                    GL11.glColorMask(false, false, false, false);
+                    GL11.glDepthMask(true);
+                    drawClipPass(0);
+                    drawClipPass(1);
+
+                    GL11.glColorMask(true, true, true, true);
+                    GL11.glDepthMask(false);
+                    GL11.glEnable(GL11.GL_BLEND);
+                    GL14.glBlendColor(1.0F, 1.0F, 1.0F, opacity);
+                    GL11.glBlendFunc(GL11.GL_CONSTANT_ALPHA, GL11.GL_ONE_MINUS_CONSTANT_ALPHA);
+                    drawClipPass(0);
+                    drawClipPass(1);
+                } else {
+                    GL11.glDepthMask(false);
+                    GL11.glEnable(GL11.GL_BLEND);
+                    GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+                    GL11.glColor4f(1.0F, 1.0F, 1.0F, opacity);
+                    drawClipPass(0);
+                    drawClipPass(1);
+                }
+                GL11.glPolygonOffset(0.0F, 0.0F);
+                GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
+            }
+
+            // Clean outer cyan bounding box (no noisy inner voxel grid over real 3D blocks)
+            GL11.glDisable(GL11.GL_TEXTURE_2D);
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glDepthMask(false);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glDepthFunc(GL11.GL_LEQUAL);
+            GL11.glLineWidth(style == BrushVisualStyle.GRID ? 2.0F : 1.4F);
+            GL11.glColor4f(COLOR_CLIPBOARD[0], COLOR_CLIPBOARD[1], COLOR_CLIPBOARD[2], 0.80F);
+            emitRectBoxLines(
+                Tessellator.instance,
+                0,
+                0,
+                0,
+                clipSnap.getSizeX(),
+                clipSnap.getSizeY(),
+                clipSnap.getSizeZ());
+
+            // Gold aimed marker in world target coords
+            GL11.glPopMatrix();
+            GL11.glPushMatrix();
+            GL11.glTranslated(target.x - camX, target.y - camY, target.z - camZ);
+            GL11.glDisable(GL11.GL_DEPTH_TEST);
+            GL11.glLineWidth(2.2F);
+            GL11.glColor4f(1.0F, 0.85F, 0.18F, 0.90F);
+            emitBoxLines(Tessellator.instance, 0, 0, 0, 1);
+        } finally {
+            GL11.glPolygonOffset(0.0F, 0.0F);
+            GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
+            GL11.glColorMask(true, true, true, true);
+            GL11.glLineWidth(1.0F);
+            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+            GL11.glDepthMask(true);
+            GL11.glDepthFunc(GL11.GL_LEQUAL);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glEnable(GL11.GL_CULL_FACE);
+            GL11.glPopAttrib();
+            GL11.glPopMatrix();
+        }
+    }
+
+    private void drawClipPass(int pass) {
+        for (PreviewRenderSection section : clipSections) {
+            section.renderPass(pass);
+        }
+    }
+
+    private void rebuildClipSections(PreviewSnapshot snapshot) {
+        disposeClipSections();
+        if (!snapshot.isBlocksIncluded()) {
+            return;
+        }
+        int sx = snapshot.getSizeX();
+        int sy = snapshot.getSizeY();
+        int sz = snapshot.getSizeZ();
+        int secX = (sx + 15) >> 4;
+        int secY = (sy + 15) >> 4;
+        int secZ = (sz + 15) >> 4;
+        boolean[] nonEmpty = new boolean[secX * secY * secZ];
+        if (snapshot.isSparse()) {
+            int secIdx = 0;
+            for (int syi = 0; syi < secY; syi++) {
+                for (int szi = 0; szi < secZ; szi++) {
+                    for (int sxi = 0; sxi < secX; sxi++) {
+                        nonEmpty[secIdx++] = snapshot.hasNonEmptySection(sxi, syi, szi);
+                    }
+                }
+            }
+        } else {
+            int idx = 0;
+            for (int ly = 0; ly < sy; ly++) {
+                int syBase = (ly >> 4) * secZ * secX;
+                for (int lz = 0; lz < sz; lz++) {
+                    int szBase = syBase + (lz >> 4) * secX;
+                    for (int lx = 0; lx < sx; lx++) {
+                        if (snapshot.getPaletteIndexLinear(idx++) != 0) {
+                            nonEmpty[szBase + (lx >> 4)] = true;
+                        }
+                    }
+                }
+            }
+        }
+        cachedClipAccess = new PreviewBlockAccess(snapshot, ClientPreviewManager.LayerMode.ALL, 0);
+        cachedClipRenderBlocks = new RenderBlocks(cachedClipAccess);
+        int secIdx = 0;
+        for (int syi = 0; syi < secY; syi++) {
+            int y = syi << 4;
+            int h = Math.min(16, sy - y);
+            for (int szi = 0; szi < secZ; szi++) {
+                int z = szi << 4;
+                int d = Math.min(16, sz - z);
+                for (int sxi = 0; sxi < secX; sxi++) {
+                    if (nonEmpty[secIdx++]) {
+                        int x = sxi << 4;
+                        int w = Math.min(16, sx - x);
+                        clipSections.add(new PreviewRenderSection(x, y, z, w, h, d));
+                    }
+                }
+            }
+        }
+    }
+
+    private void disposeClipSections() {
+        for (PreviewRenderSection section : clipSections) {
+            section.dispose();
+        }
+        clipSections.clear();
+        cachedClipSnapshot = null;
+        cachedClipGen = -1;
+        cachedClipAccess = null;
+        cachedClipRenderBlocks = null;
+    }
+
+    private static void emitRectBoxLines(Tessellator t, int bx, int by, int bz, int sx, int sy, int sz) {
+        double e = 0.015D;
+        double x0 = bx - e;
+        double y0 = by - e;
+        double z0 = bz - e;
+        double x1 = bx + sx + e;
+        double y1 = by + sy + e;
+        double z1 = bz + sz + e;
+        t.startDrawing(GL11.GL_LINES);
+        quadLines(t, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);
+        quadLines(t, x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1);
+        t.addVertex(x0, y0, z0);
+        t.addVertex(x0, y1, z0);
+        t.addVertex(x1, y0, z0);
+        t.addVertex(x1, y1, z0);
+        t.addVertex(x1, y0, z1);
+        t.addVertex(x1, y1, z1);
+        t.addVertex(x0, y0, z1);
+        t.addVertex(x0, y1, z1);
+        t.draw();
     }
 
     @SubscribeEvent

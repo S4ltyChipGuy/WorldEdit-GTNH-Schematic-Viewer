@@ -31,9 +31,13 @@ public class PacketBrushAction implements IMessage {
     public static final byte ACTION_UNBIND = 2;
     public static final byte ACTION_UNDO = 3;
 
+    public static final byte FLAG_CLIP_IGNORE_AIR = 1 << 0;
+    public static final byte FLAG_CLIP_USE_ORIGIN = 1 << 1;
+
     private byte action;
     private byte brushKind;
     private boolean hollow;
+    private byte flags;
     private double radius;
     private int height;
     private int range;
@@ -44,9 +48,15 @@ public class PacketBrushAction implements IMessage {
 
     public PacketBrushAction(byte action, byte brushKind, boolean hollow, double radius, int height, int range,
         String pattern, String mask) {
+        this(action, brushKind, hollow, (byte) 0, radius, height, range, pattern, mask);
+    }
+
+    public PacketBrushAction(byte action, byte brushKind, boolean hollow, byte flags, double radius, int height,
+        int range, String pattern, String mask) {
         this.action = action;
         this.brushKind = brushKind;
         this.hollow = hollow;
+        this.flags = flags;
         this.radius = radius;
         this.height = height;
         this.range = range;
@@ -64,6 +74,10 @@ public class PacketBrushAction implements IMessage {
 
     public boolean isHollow() {
         return hollow;
+    }
+
+    public byte getFlags() {
+        return flags;
     }
 
     public double getRadius() {
@@ -91,6 +105,7 @@ public class PacketBrushAction implements IMessage {
         action = buf.readByte();
         brushKind = buf.readByte();
         hollow = buf.readBoolean();
+        flags = buf.readByte();
         radius = buf.readDouble();
         height = buf.readInt();
         range = buf.readInt();
@@ -103,6 +118,7 @@ public class PacketBrushAction implements IMessage {
         buf.writeByte(action);
         buf.writeByte(brushKind);
         buf.writeBoolean(hollow);
+        buf.writeByte(flags);
         buf.writeDouble(radius);
         buf.writeInt(height);
         buf.writeInt(range);

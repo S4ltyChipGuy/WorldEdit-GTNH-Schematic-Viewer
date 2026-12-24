@@ -65,6 +65,11 @@ public class SelectionRenderer {
             return;
         }
 
+        ClientPreviewManager previewManager = ClientPreviewManager.getInstance();
+        if (previewManager.hasActivePreview() && previewManager.isVisible() && !manager.isHoldingWand(mc.thePlayer)) {
+            return;
+        }
+
         SelectionSnapshot snap = manager.getEffectiveSnapshot(mc, event.partialTicks);
         if (snap == null || (!snap.hasPrimary() && !snap.isDefined())) {
             disposeLists();

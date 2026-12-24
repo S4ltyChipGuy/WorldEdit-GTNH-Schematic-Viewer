@@ -16,8 +16,15 @@
 
 package com.sk89q.worldedit.forge.preview.client;
 
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -32,7 +39,10 @@ import net.minecraft.util.Vec3;
 
 import com.sk89q.worldedit.forge.WorldEditConfig;
 import com.sk89q.worldedit.forge.preview.BrushSnapshot;
+import com.sk89q.worldedit.forge.preview.PreviewSnapshot;
+import com.sk89q.worldedit.forge.preview.PreviewSnapshotCodec;
 import com.sk89q.worldedit.forge.preview.net.PacketBrushAction;
+import com.sk89q.worldedit.forge.preview.net.PacketBrushClipboard;
 import com.sk89q.worldedit.forge.preview.net.PacketBrushSync;
 import com.sk89q.worldedit.forge.preview.net.PreviewNetwork;
 
@@ -58,11 +68,32 @@ public class ClientBrushManager {
         public int z;
     }
 
+    private static final class ChunkBuffer {
+
+        final int revision;
+        final byte[][] chunks;
+        int received;
+
+        ChunkBuffer(int revision, int totalChunks) {
+            this.revision = revision;
+            this.chunks = new byte[totalChunks][];
+        }
+    }
+
     private static final Logger logger = Logger.getLogger(ClientBrushManager.class.getCanonicalName());
     private static final ClientBrushManager INSTANCE = new ClientBrushManager();
+    private static final float[] OPACITY_STEPS = { 0.35F, 0.55F, 0.75F, 0.90F };
 
     private final Queue<Runnable> clientTasks = new ConcurrentLinkedQueue<Runnable>();
     private final TargetHit reusableHit = new TargetHit();
+    private final Map<Integer, PreviewSnapshot> clipboardPreviews = new HashMap<Integer, PreviewSnapshot>();
+    private final Map<Integer, ChunkBuffer> clipboardBuffers = new HashMap<Integer, ChunkBuffer>();
+    private final AtomicInteger clipboardPreviewGeneration = new AtomicInteger();
+    private final ExecutorService decodeExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "WE-BrushClip-Decoder");
+        t.setDaemon(true);
+        return t;
+    });
 
     private BrushSnapshot serverSnapshot = BrushSnapshot.EMPTY;
     private BrushVisualStyle visualStyle = styleFromConfig(WorldEditConfig.Cui.defaultBrushVisualStyle);
@@ -123,6 +154,9 @@ public class ClientBrushManager {
     @SubscribeEvent
     public void onClientDisconnect(FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
         clientTasks.clear();
+        clipboardPreviews.clear();
+        clipboardBuffers.clear();
+        clipboardPreviewGeneration.incrementAndGet();
         serverSnapshot = BrushSnapshot.EMPTY;
         userToggled = false;
         refreshConfigDefaults();
@@ -131,7 +165,74 @@ public class ClientBrushManager {
     // ------------------------------------------------------------------ S2C Handler
 
     public void handleBrushSync(final PacketBrushSync packet) {
-        clientTasks.offer(() -> { serverSnapshot = packet.getSnapshot(); });
+        clientTasks.offer(() -> {
+            serverSnapshot = packet.getSnapshot();
+            Set<Integer> validClipItems = new HashSet<Integer>();
+            for (BrushSnapshot.Entry entry : serverSnapshot.getEntries()) {
+                if (entry.getBrushKind() == BrushSnapshot.KIND_CLIPBOARD) {
+                    validClipItems.add(entry.getItemId());
+                }
+            }
+            if (clipboardPreviews.keySet()
+                .retainAll(validClipItems)) {
+                clipboardPreviewGeneration.incrementAndGet();
+            }
+            clipboardBuffers.keySet()
+                .retainAll(validClipItems);
+        });
+    }
+
+    public void handleBrushClipboard(final PacketBrushClipboard packet) {
+        clientTasks.offer(() -> {
+            final int itemId = packet.getItemId();
+            final int total = packet.getTotalChunks();
+            final int rev = packet.getRevision();
+            if (total <= 0) {
+                clipboardBuffers.remove(itemId);
+                if (clipboardPreviews.remove(itemId) != null) {
+                    clipboardPreviewGeneration.incrementAndGet();
+                }
+                return;
+            }
+            int idx = packet.getChunkIndex();
+            if (idx < 0 || idx >= total) {
+                return;
+            }
+            ChunkBuffer buf = clipboardBuffers.get(itemId);
+            if (buf == null || buf.revision != rev || buf.chunks.length != total) {
+                buf = new ChunkBuffer(rev, total);
+                clipboardBuffers.put(itemId, buf);
+            }
+            if (buf.chunks[idx] == null) {
+                buf.received++;
+            }
+            buf.chunks[idx] = packet.getData();
+            if (buf.received >= total) {
+                clipboardBuffers.remove(itemId);
+                final byte[][] completed = buf.chunks;
+                decodeExecutor.submit(() -> {
+                    try {
+                        byte[] payload = PreviewSnapshotCodec.reassembleChunks(completed);
+                        final PreviewSnapshot decoded = PreviewSnapshotCodec.decode(payload);
+                        clientTasks.offer(() -> {
+                            clipboardPreviews.put(itemId, decoded);
+                            clipboardPreviewGeneration.incrementAndGet();
+                        });
+                    } catch (Throwable t) {
+                        logger.log(Level.WARNING, "Failed to decode clipboard brush preview for item " + itemId, t);
+                    }
+                });
+            }
+        });
+    }
+
+    @Nullable
+    public PreviewSnapshot getClipboardPreview(int itemId) {
+        return clipboardPreviews.get(itemId);
+    }
+
+    public int getClipboardPreviewGeneration() {
+        return clipboardPreviewGeneration.get();
     }
 
     // ------------------------------------------------------------------ Held Brush & Raytrace
@@ -247,6 +348,17 @@ public class ClientBrushManager {
         return ghostOpacity;
     }
 
+    public void cycleGhostOpacity() {
+        int next = 0;
+        for (int i = 0; i < OPACITY_STEPS.length; i++) {
+            if (ghostOpacity < OPACITY_STEPS[i] - 0.02F) {
+                next = i;
+                break;
+            }
+        }
+        ghostOpacity = OPACITY_STEPS[next];
+    }
+
     public String getLastPattern() {
         return lastPattern;
     }
@@ -267,11 +379,16 @@ public class ClientBrushManager {
 
     public void requestSync() {
         PreviewNetwork.CHANNEL.sendToServer(
-            new PacketBrushAction(PacketBrushAction.ACTION_REQUEST_SYNC, (byte) 0, false, 0, 0, 0, "", ""));
+            new PacketBrushAction(PacketBrushAction.ACTION_REQUEST_SYNC, (byte) 0, false, (byte) 0, 0, 0, 0, "", ""));
     }
 
     public void configureBrush(byte brushKind, boolean hollow, double radius, int height, int range, String pattern,
         String mask) {
+        configureBrush(brushKind, hollow, (byte) 0, radius, height, range, pattern, mask);
+    }
+
+    public void configureBrush(byte brushKind, boolean hollow, byte flags, double radius, int height, int range,
+        String pattern, String mask) {
         setLastPattern(pattern);
         setLastMask(mask);
         PreviewNetwork.CHANNEL.sendToServer(
@@ -279,6 +396,7 @@ public class ClientBrushManager {
                 PacketBrushAction.ACTION_CONFIGURE,
                 brushKind,
                 hollow,
+                flags,
                 radius,
                 height,
                 range,
@@ -287,12 +405,12 @@ public class ClientBrushManager {
     }
 
     public void unbindBrush() {
-        PreviewNetwork.CHANNEL
-            .sendToServer(new PacketBrushAction(PacketBrushAction.ACTION_UNBIND, (byte) 0, false, 0, 0, 0, "", ""));
+        PreviewNetwork.CHANNEL.sendToServer(
+            new PacketBrushAction(PacketBrushAction.ACTION_UNBIND, (byte) 0, false, (byte) 0, 0, 0, 0, "", ""));
     }
 
     public void undo() {
-        PreviewNetwork.CHANNEL
-            .sendToServer(new PacketBrushAction(PacketBrushAction.ACTION_UNDO, (byte) 0, false, 0, 0, 0, "", ""));
+        PreviewNetwork.CHANNEL.sendToServer(
+            new PacketBrushAction(PacketBrushAction.ACTION_UNDO, (byte) 0, false, (byte) 0, 0, 0, 0, "", ""));
     }
 }

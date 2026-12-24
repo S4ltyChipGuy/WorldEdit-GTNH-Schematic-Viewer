@@ -206,7 +206,19 @@ public class PreviewSnapshotTest {
         WorldData worldData = mockWorldData();
         CuboidRegion region = new CuboidRegion(new Vector(0, 0, 0), new Vector(9, 9, 9));
         BlockArrayClipboard clipboard = new BlockArrayClipboard(region);
-        clipboard.setBlock(new Vector(0, 0, 0), new BaseBlock(1));
+        int placed = 0;
+        for (int x = 0; x < 10 && placed < 120; x++) {
+            for (int z = 0; z < 10 && placed < 120; z++) {
+                clipboard.setBlock(new Vector(x, 0, z), new BaseBlock(1));
+                placed++;
+            }
+        }
+        for (int x = 0; x < 10 && placed < 120; x++) {
+            for (int z = 0; z < 10 && placed < 120; z++) {
+                clipboard.setBlock(new Vector(x, 1, z), new BaseBlock(1));
+                placed++;
+            }
+        }
         ClipboardHolder holder = new ClipboardHolder(clipboard, worldData);
 
         PreviewSnapshot snap = PreviewSnapshot.fromClipboard(holder, worldData, "huge", Vector.ZERO, 1, 0, 100);
@@ -220,6 +232,102 @@ public class PreviewSnapshotTest {
         PreviewSnapshot decoded = PreviewSnapshotCodec.decode(encoded);
         assertFalse(decoded.isBlocksIncluded());
         assertEquals(10, decoded.getSizeX());
+    }
+
+    @Test
+    public void sparseLargeClipboardUsesSparseSectionsAndRoundtripsCodecV2() throws Exception {
+        WorldData worldData = mockWorldData();
+        CuboidRegion region = new CuboidRegion(new Vector(0, 0, 0), new Vector(159, 99, 159));
+        BlockArrayClipboard clipboard = new BlockArrayClipboard(region);
+        clipboard.setBlock(new Vector(0, 0, 0), new BaseBlock(BlockID.STONE, 0));
+        clipboard.setBlock(new Vector(159, 99, 159), new BaseBlock(2048, 7));
+        clipboard.setBlock(new Vector(48, 32, 80), new BaseBlock(BlockID.CLOTH, 14));
+        ClipboardHolder holder = new ClipboardHolder(clipboard, worldData);
+
+        // Even with maxBlocks far below bounding-box volume (2,560,000), only 3 non-air blocks exist!
+        PreviewSnapshot snap = PreviewSnapshot.fromClipboard(holder, worldData, "SparseBase", Vector.ZERO, 9, 0, 1000);
+        assertTrue(snap.isBlocksIncluded());
+        assertTrue(snap.isSparse());
+        assertEquals(3, snap.getNonAirBlockCount());
+        assertEquals(3, snap.getNonEmptySectionCount());
+
+        byte[] encoded = PreviewSnapshotCodec.encode(snap);
+        PreviewSnapshot decoded = PreviewSnapshotCodec.decode(encoded);
+        assertTrue(decoded.isBlocksIncluded());
+        assertTrue(decoded.isSparse());
+        assertEquals(3, decoded.getNonAirBlockCount());
+        assertEquals(3, decoded.getNonEmptySectionCount());
+        assertTrue(decoded.hasNonEmptySection(0, 0, 0));
+        assertTrue(decoded.hasNonEmptySection(3, 2, 5));
+        assertFalse(decoded.hasNonEmptySection(1, 1, 1));
+        assertEquals(BlockID.STONE, decoded.getBlockId(0, 0, 0));
+        assertEquals(2048, decoded.getBlockId(159, 99, 159));
+        assertEquals(7, decoded.getBlockData(159, 99, 159));
+        assertEquals(BlockID.CLOTH, decoded.getBlockId(48, 32, 80));
+        assertEquals(14, decoded.getBlockData(48, 32, 80));
+        assertEquals(0, decoded.getBlockId(16, 16, 16));
+    }
+
+    @Test
+    public void sparseHuge24MillionVolumeCodecV2Roundtrip() throws Exception {
+        int sizeX = 350;
+        int sizeY = 200;
+        int sizeZ = 350;
+        int secX = (sizeX + 15) >> 4;
+        int secY = (sizeY + 15) >> 4;
+        int secZ = (sizeZ + 15) >> 4;
+        short[][] sections = new short[secX * secY * secZ][];
+
+        int sec0 = 0;
+        sections[sec0] = new short[PreviewSnapshot.SECTION_VOLUME];
+        sections[sec0][0] = 1;
+
+        int lx = 349;
+        int ly = 199;
+        int lz = 349;
+        int secFar = ((ly >> 4) * secZ + (lz >> 4)) * secX + (lx >> 4);
+        int inSecFar = ((ly & 15) << 8) | ((lz & 15) << 4) | (lx & 15);
+        sections[secFar] = new short[PreviewSnapshot.SECTION_VOLUME];
+        sections[secFar][inSecFar] = 2;
+
+        PreviewSnapshot huge = new PreviewSnapshot(
+            "CompleteBase_AntiGTNH_worldedit",
+            "0\u00b0",
+            7,
+            0,
+            0,
+            0,
+            0,
+            sizeX,
+            sizeY,
+            sizeZ,
+            100,
+            64,
+            200,
+            2,
+            true,
+            new int[] { 0, 1, 1542 },
+            new int[] { 0, 0, 11 },
+            null,
+            null,
+            true,
+            secX,
+            secY,
+            secZ,
+            sections,
+            null,
+            2);
+
+        byte[] encoded = PreviewSnapshotCodec.encode(huge);
+        PreviewSnapshot decoded = PreviewSnapshotCodec.decode(encoded);
+        assertTrue(decoded.isBlocksIncluded());
+        assertTrue(decoded.isSparse());
+        assertEquals(24_500_000L, decoded.getVolume());
+        assertEquals(2, decoded.getNonEmptySectionCount());
+        assertEquals(1, decoded.getBlockId(0, 0, 0));
+        assertEquals(1542, decoded.getBlockId(349, 199, 349));
+        assertEquals(11, decoded.getBlockData(349, 199, 349));
+        assertEquals(0, decoded.getBlockId(100, 100, 100));
     }
 
     @Test

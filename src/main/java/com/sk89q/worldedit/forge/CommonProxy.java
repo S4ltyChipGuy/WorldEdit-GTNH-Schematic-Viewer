@@ -17,6 +17,7 @@
 package com.sk89q.worldedit.forge;
 
 import com.sk89q.worldedit.forge.gui.GuiHandler;
+import com.sk89q.worldedit.forge.preview.net.PacketBrushClipboard;
 import com.sk89q.worldedit.forge.preview.net.PacketBrushSync;
 import com.sk89q.worldedit.forge.preview.net.PacketOpenPreviewGui;
 import com.sk89q.worldedit.forge.preview.net.PacketPreviewAnchor;
@@ -45,5 +46,7 @@ public class CommonProxy {
     public void onSelectionSyncPacket(PacketSelectionSync packet) {}
 
     public void onBrushSyncPacket(PacketBrushSync packet) {}
+
+    public void onBrushClipboardPacket(PacketBrushClipboard packet) {}
 
 }

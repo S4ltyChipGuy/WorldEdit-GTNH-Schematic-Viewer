@@ -111,10 +111,6 @@ public final class PreviewRenderSection {
         skipPass[1] = true;
 
         PreviewSnapshot snapshot = access.getSnapshot();
-        int snapSizeX = snapshot.getSizeX();
-        int snapSizeZ = snapshot.getSizeZ();
-        int strideY = snapSizeZ * snapSizeX;
-
         int endX = originX + sizeX;
         int endY = originY + sizeY;
         int endZ = originZ + sizeZ;
@@ -132,11 +128,9 @@ public final class PreviewRenderSection {
                         if (!access.isYLayerVisible(y)) {
                             continue;
                         }
-                        int yBase = y * strideY;
                         for (int z = originZ; z < endZ; z++) {
-                            int rowBase = yBase + z * snapSizeX;
                             for (int x = originX; x < endX; x++) {
-                                int pIdx = snapshot.getPaletteIndexLinear(rowBase + x);
+                                int pIdx = snapshot.getPaletteIndex(x, y, z);
                                 if (pIdx == 0) {
                                     continue;
                                 }
@@ -234,73 +228,139 @@ public final class PreviewRenderSection {
     }
 
     private static void drawFallbackCube(Tessellator tess, Block block, int meta, int x, int y, int z) {
-        int rgb = 0x99AACC;
-        try {
-            MapColor mapColor = block.getMapColor(meta);
-            if (mapColor != null && mapColor.colorValue != 0) {
-                rgb = mapColor.colorValue;
+        IIcon[] icons = new IIcon[6];
+        IIcon firstIcon = null;
+        for (int side = 0; side < 6; side++) {
+            try {
+                IIcon icon = block.getIcon(side, meta);
+                icons[side] = icon;
+                if (icon != null && firstIcon == null) {
+                    firstIcon = icon;
+                }
+            } catch (Throwable ignored) {
+                icons[side] = null;
             }
-        } catch (Throwable ignored) {}
+        }
+
+        boolean usingRealIcons = firstIcon != null;
+        int rgb = 0xFFFFFF;
+        if (usingRealIcons) {
+            try {
+                rgb = block.getRenderColor(meta);
+            } catch (Throwable ignored) {
+                rgb = 0xFFFFFF;
+            }
+        } else {
+            rgb = 0x99AACC;
+            try {
+                MapColor mapColor = block.getMapColor(meta);
+                if (mapColor != null && mapColor.colorValue != 0) {
+                    rgb = mapColor.colorValue;
+                }
+            } catch (Throwable ignored) {}
+            firstIcon = Blocks.wool.getIcon(0, 0);
+        }
 
         float r = ((rgb >> 16) & 0xFF) / 255.0F;
         float g = ((rgb >> 8) & 0xFF) / 255.0F;
         float b = (rgb & 0xFF) / 255.0F;
 
-        IIcon icon = Blocks.wool.getIcon(0, 0);
-        double u0 = icon != null ? icon.getMinU() : 0.0D;
-        double u1 = icon != null ? icon.getMaxU() : 1.0D;
-        double v0 = icon != null ? icon.getMinV() : 0.0D;
-        double v1 = icon != null ? icon.getMaxV() : 1.0D;
-
-        double x0 = x + 0.04D;
-        double x1 = x + 0.96D;
-        double y0 = y + 0.04D;
-        double y1 = y + 0.96D;
-        double z0 = z + 0.04D;
-        double z1 = z + 0.96D;
+        double pad = usingRealIcons ? 0.0D : 0.04D;
+        double x0 = x + pad;
+        double x1 = x + 1.0D - pad;
+        double y0 = y + pad;
+        double y1 = y + 1.0D - pad;
+        double z0 = z + pad;
+        double z1 = z + 1.0D - pad;
 
         tess.setBrightness((14 << 20) | (14 << 4));
 
-        // Top (+Y)
+        // Top (+Y, side 1)
+        IIcon top = icons[1] != null ? icons[1] : firstIcon;
         tess.setColorOpaque_F(r, g, b);
-        tess.addVertexWithUV(x0, y1, z1, u0, v1);
-        tess.addVertexWithUV(x1, y1, z1, u1, v1);
-        tess.addVertexWithUV(x1, y1, z0, u1, v0);
-        tess.addVertexWithUV(x0, y1, z0, u0, v0);
+        tess.addVertexWithUV(x0, y1, z1, top != null ? top.getMinU() : 0.0D, top != null ? top.getMaxV() : 1.0D);
+        tess.addVertexWithUV(x1, y1, z1, top != null ? top.getMaxU() : 1.0D, top != null ? top.getMaxV() : 1.0D);
+        tess.addVertexWithUV(x1, y1, z0, top != null ? top.getMaxU() : 1.0D, top != null ? top.getMinV() : 0.0D);
+        tess.addVertexWithUV(x0, y1, z0, top != null ? top.getMinU() : 0.0D, top != null ? top.getMinV() : 0.0D);
 
-        // Bottom (-Y)
+        // Bottom (-Y, side 0)
+        IIcon bot = icons[0] != null ? icons[0] : firstIcon;
         tess.setColorOpaque_F(r * 0.5F, g * 0.5F, b * 0.5F);
-        tess.addVertexWithUV(x0, y0, z0, u0, v0);
-        tess.addVertexWithUV(x1, y0, z0, u1, v0);
-        tess.addVertexWithUV(x1, y0, z1, u1, v1);
-        tess.addVertexWithUV(x0, y0, z1, u0, v1);
+        tess.addVertexWithUV(x0, y0, z0, bot != null ? bot.getMinU() : 0.0D, bot != null ? bot.getMinV() : 0.0D);
+        tess.addVertexWithUV(x1, y0, z0, bot != null ? bot.getMaxU() : 1.0D, bot != null ? bot.getMinV() : 0.0D);
+        tess.addVertexWithUV(x1, y0, z1, bot != null ? bot.getMaxU() : 1.0D, bot != null ? bot.getMaxV() : 1.0D);
+        tess.addVertexWithUV(x0, y0, z1, bot != null ? bot.getMinU() : 0.0D, bot != null ? bot.getMaxV() : 1.0D);
 
-        // North (-Z)
+        // North (-Z, side 2)
+        IIcon north = icons[2] != null ? icons[2] : firstIcon;
         tess.setColorOpaque_F(r * 0.8F, g * 0.8F, b * 0.8F);
-        tess.addVertexWithUV(x0, y0, z0, u1, v1);
-        tess.addVertexWithUV(x0, y1, z0, u1, v0);
-        tess.addVertexWithUV(x1, y1, z0, u0, v0);
-        tess.addVertexWithUV(x1, y0, z0, u0, v1);
+        tess.addVertexWithUV(
+            x0,
+            y0,
+            z0,
+            north != null ? north.getMaxU() : 1.0D,
+            north != null ? north.getMaxV() : 1.0D);
+        tess.addVertexWithUV(
+            x0,
+            y1,
+            z0,
+            north != null ? north.getMaxU() : 1.0D,
+            north != null ? north.getMinV() : 0.0D);
+        tess.addVertexWithUV(
+            x1,
+            y1,
+            z0,
+            north != null ? north.getMinU() : 0.0D,
+            north != null ? north.getMinV() : 0.0D);
+        tess.addVertexWithUV(
+            x1,
+            y0,
+            z0,
+            north != null ? north.getMinU() : 0.0D,
+            north != null ? north.getMaxV() : 1.0D);
 
-        // South (+Z)
+        // South (+Z, side 3)
+        IIcon south = icons[3] != null ? icons[3] : firstIcon;
         tess.setColorOpaque_F(r * 0.8F, g * 0.8F, b * 0.8F);
-        tess.addVertexWithUV(x0, y0, z1, u0, v1);
-        tess.addVertexWithUV(x1, y0, z1, u1, v1);
-        tess.addVertexWithUV(x1, y1, z1, u1, v0);
-        tess.addVertexWithUV(x0, y1, z1, u0, v0);
+        tess.addVertexWithUV(
+            x0,
+            y0,
+            z1,
+            south != null ? south.getMinU() : 0.0D,
+            south != null ? south.getMaxV() : 1.0D);
+        tess.addVertexWithUV(
+            x1,
+            y0,
+            z1,
+            south != null ? south.getMaxU() : 1.0D,
+            south != null ? south.getMaxV() : 1.0D);
+        tess.addVertexWithUV(
+            x1,
+            y1,
+            z1,
+            south != null ? south.getMaxU() : 1.0D,
+            south != null ? south.getMinV() : 0.0D);
+        tess.addVertexWithUV(
+            x0,
+            y1,
+            z1,
+            south != null ? south.getMinU() : 0.0D,
+            south != null ? south.getMinV() : 0.0D);
 
-        // West (-X)
+        // West (-X, side 4)
+        IIcon west = icons[4] != null ? icons[4] : firstIcon;
         tess.setColorOpaque_F(r * 0.6F, g * 0.6F, b * 0.6F);
-        tess.addVertexWithUV(x0, y0, z0, u0, v1);
-        tess.addVertexWithUV(x0, y0, z1, u1, v1);
-        tess.addVertexWithUV(x0, y1, z1, u1, v0);
-        tess.addVertexWithUV(x0, y1, z0, u0, v0);
+        tess.addVertexWithUV(x0, y0, z0, west != null ? west.getMinU() : 0.0D, west != null ? west.getMaxV() : 1.0D);
+        tess.addVertexWithUV(x0, y0, z1, west != null ? west.getMaxU() : 1.0D, west != null ? west.getMaxV() : 1.0D);
+        tess.addVertexWithUV(x0, y1, z1, west != null ? west.getMaxU() : 1.0D, west != null ? west.getMinV() : 0.0D);
+        tess.addVertexWithUV(x0, y1, z0, west != null ? west.getMinU() : 0.0D, west != null ? west.getMinV() : 0.0D);
 
-        // East (+X)
+        // East (+X, side 5)
+        IIcon east = icons[5] != null ? icons[5] : firstIcon;
         tess.setColorOpaque_F(r * 0.6F, g * 0.6F, b * 0.6F);
-        tess.addVertexWithUV(x1, y0, z1, u0, v1);
-        tess.addVertexWithUV(x1, y0, z0, u1, v1);
-        tess.addVertexWithUV(x1, y1, z0, u1, v0);
-        tess.addVertexWithUV(x1, y1, z1, u0, v0);
+        tess.addVertexWithUV(x1, y0, z1, east != null ? east.getMinU() : 0.0D, east != null ? east.getMaxV() : 1.0D);
+        tess.addVertexWithUV(x1, y0, z0, east != null ? east.getMaxU() : 1.0D, east != null ? east.getMaxV() : 1.0D);
+        tess.addVertexWithUV(x1, y1, z0, east != null ? east.getMaxU() : 1.0D, east != null ? east.getMinV() : 0.0D);
+        tess.addVertexWithUV(x1, y1, z1, east != null ? east.getMinU() : 0.0D, east != null ? east.getMinV() : 0.0D);
     }
 }

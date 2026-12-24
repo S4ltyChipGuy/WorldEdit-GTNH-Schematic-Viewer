@@ -40,7 +40,8 @@ public final class PreviewSnapshotCodec {
 
     public static final int CHUNK_SIZE = 28 * 1024;
     private static final int MAGIC = 0x57455056; // "WEPV"
-    private static final byte VERSION = 1;
+    private static final byte VERSION_1 = 1;
+    private static final byte VERSION = 2;
 
     private PreviewSnapshotCodec() {}
 
@@ -75,26 +76,71 @@ public final class PreviewSnapshotCodec {
                     out.writeInt(snapshot.getPaletteBlockData(i));
                 }
 
-                int total = snapshot.getTotalVolumeInt();
-                int currentPalette = -1;
-                int runLength = 0;
+                boolean sparse = snapshot.isSparse();
+                out.writeBoolean(sparse);
 
-                for (int i = 0; i < total; i++) {
-                    int pIdx = snapshot.getPaletteIndexLinear(i);
-                    if (pIdx == currentPalette) {
-                        runLength++;
-                    } else {
+                if (sparse) {
+                    int totalSections = snapshot.getSectionCountX() * snapshot.getSectionCountY()
+                        * snapshot.getSectionCountZ();
+                    short[][] sparseShort = snapshot.getSparseShortSections();
+                    int[][] sparseInt = snapshot.getSparseIntSections();
+                    int nonEmpty = 0;
+                    for (int s = 0; s < totalSections; s++) {
+                        if ((sparseShort != null && sparseShort[s] != null)
+                            || (sparseInt != null && sparseInt[s] != null)) {
+                            nonEmpty++;
+                        }
+                    }
+                    writeVarInt(out, nonEmpty);
+                    for (int s = 0; s < totalSections; s++) {
+                        short[] sSec = sparseShort != null ? sparseShort[s] : null;
+                        int[] iSec = sparseInt != null ? sparseInt[s] : null;
+                        if (sSec == null && iSec == null) {
+                            continue;
+                        }
+                        writeVarInt(out, s);
+                        int currentPalette = -1;
+                        int runLength = 0;
+                        for (int i = 0; i < PreviewSnapshot.SECTION_VOLUME; i++) {
+                            int pIdx = sSec != null ? (sSec[i] & 0xFFFF) : iSec[i];
+                            if (pIdx == currentPalette) {
+                                runLength++;
+                            } else {
+                                if (runLength > 0) {
+                                    writeVarInt(out, currentPalette);
+                                    writeVarInt(out, runLength);
+                                }
+                                currentPalette = pIdx;
+                                runLength = 1;
+                            }
+                        }
                         if (runLength > 0) {
                             writeVarInt(out, currentPalette);
                             writeVarInt(out, runLength);
                         }
-                        currentPalette = pIdx;
-                        runLength = 1;
                     }
-                }
-                if (runLength > 0) {
-                    writeVarInt(out, currentPalette);
-                    writeVarInt(out, runLength);
+                } else {
+                    int total = snapshot.getTotalVolumeInt();
+                    int currentPalette = -1;
+                    int runLength = 0;
+
+                    for (int i = 0; i < total; i++) {
+                        int pIdx = snapshot.getPaletteIndexLinear(i);
+                        if (pIdx == currentPalette) {
+                            runLength++;
+                        } else {
+                            if (runLength > 0) {
+                                writeVarInt(out, currentPalette);
+                                writeVarInt(out, runLength);
+                            }
+                            currentPalette = pIdx;
+                            runLength = 1;
+                        }
+                    }
+                    if (runLength > 0) {
+                        writeVarInt(out, currentPalette);
+                        writeVarInt(out, runLength);
+                    }
                 }
             }
         } finally {
@@ -114,7 +160,7 @@ public final class PreviewSnapshotCodec {
                 throw new IOException("Invalid preview snapshot magic: 0x" + Integer.toHexString(magic));
             }
             byte version = in.readByte();
-            if (version != VERSION) {
+            if (version != VERSION_1 && version != VERSION) {
                 throw new IOException("Unsupported preview snapshot version: " + version);
             }
 
@@ -162,13 +208,15 @@ public final class PreviewSnapshotCodec {
             }
 
             long areaXZ = (long) sizeX * (long) sizeZ;
-            if (areaXZ > Integer.MAX_VALUE || areaXZ * (long) sizeY > Integer.MAX_VALUE) {
-                throw new IOException("Preview volume exceeds integer bounds");
+            if (areaXZ > PreviewSnapshot.MAX_SPARSE_VOLUME
+                || sizeY > PreviewSnapshot.MAX_SPARSE_VOLUME / Math.max(1L, areaXZ)) {
+                throw new IOException("Preview volume exceeds maximum supported bounds");
             }
-            int total = (int) (areaXZ * (long) sizeY);
+            long totalVolume = areaXZ * (long) sizeY;
 
             int paletteSize = readVarInt(in);
-            if (paletteSize < 1 || paletteSize > total + 1) {
+            long maxPalette = Math.min(totalVolume + 1L, 16_777_216L);
+            if (paletteSize < 1 || paletteSize > maxPalette) {
                 throw new IOException("Invalid preview palette size: " + paletteSize);
             }
 
@@ -178,6 +226,92 @@ public final class PreviewSnapshotCodec {
                 paletteIds[i] = in.readInt();
                 paletteData[i] = in.readInt();
             }
+
+            boolean sparse = version >= VERSION && in.readBoolean();
+            if (sparse) {
+                int secX = (sizeX + 15) >> 4;
+                int secY = (sizeY + 15) >> 4;
+                int secZ = (sizeZ + 15) >> 4;
+                long totalSectionsLong = (long) secX * (long) secY * (long) secZ;
+                if (totalSectionsLong <= 0 || totalSectionsLong > Integer.MAX_VALUE) {
+                    throw new IOException("Invalid sparse section grid size: " + totalSectionsLong);
+                }
+                int totalSections = (int) totalSectionsLong;
+                int nonEmptySections = readVarInt(in);
+                if (nonEmptySections < 0 || nonEmptySections > totalSections
+                    || nonEmptySections > PreviewSnapshot.MAX_SPARSE_NON_EMPTY_SECTIONS) {
+                    throw new IOException("Invalid sparse non-empty section count: " + nonEmptySections);
+                }
+
+                short[][] sparseShort = paletteSize <= 65536 ? new short[totalSections][] : null;
+                int[][] sparseInt = sparseShort == null ? new int[totalSections][] : null;
+
+                for (int n = 0; n < nonEmptySections; n++) {
+                    int secIdx = readVarInt(in);
+                    if (secIdx < 0 || secIdx >= totalSections) {
+                        throw new IOException("Invalid sparse section index: " + secIdx);
+                    }
+                    short[] sSec = sparseShort != null ? new short[PreviewSnapshot.SECTION_VOLUME] : null;
+                    int[] iSec = sparseInt != null ? new int[PreviewSnapshot.SECTION_VOLUME] : null;
+                    int cursor = 0;
+                    while (cursor < PreviewSnapshot.SECTION_VOLUME) {
+                        int pIdx = readVarInt(in);
+                        int runLen = readVarInt(in);
+                        if (pIdx < 0 || pIdx >= paletteSize) {
+                            throw new IOException("Invalid palette index in sparse RLE stream: " + pIdx);
+                        }
+                        if (runLen <= 0 || cursor + (long) runLen > PreviewSnapshot.SECTION_VOLUME) {
+                            throw new IOException("Invalid sparse RLE run length: " + runLen + " at cursor " + cursor);
+                        }
+                        if (pIdx != 0) {
+                            if (sSec != null) {
+                                Arrays.fill(sSec, cursor, cursor + runLen, (short) pIdx);
+                            } else {
+                                Arrays.fill(iSec, cursor, cursor + runLen, pIdx);
+                            }
+                        }
+                        cursor += runLen;
+                    }
+                    if (sparseShort != null) {
+                        sparseShort[secIdx] = sSec;
+                    } else {
+                        sparseInt[secIdx] = iSec;
+                    }
+                }
+
+                return new PreviewSnapshot(
+                    name,
+                    transformSummary,
+                    revision,
+                    dimensionId,
+                    minRelX,
+                    minRelY,
+                    minRelZ,
+                    sizeX,
+                    sizeY,
+                    sizeZ,
+                    anchorX,
+                    anchorY,
+                    anchorZ,
+                    nonAirBlockCount,
+                    true,
+                    paletteIds,
+                    paletteData,
+                    null,
+                    null,
+                    true,
+                    secX,
+                    secY,
+                    secZ,
+                    sparseShort,
+                    sparseInt,
+                    nonEmptySections);
+            }
+
+            if (totalVolume > Integer.MAX_VALUE) {
+                throw new IOException("Dense preview volume exceeds integer bounds");
+            }
+            int total = (int) totalVolume;
 
             short[] shortIdx = paletteSize <= 65536 ? new short[total] : null;
             int[] intIdx = shortIdx == null ? new int[total] : null;

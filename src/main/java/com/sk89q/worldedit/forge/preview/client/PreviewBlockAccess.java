@@ -159,15 +159,12 @@ public class PreviewBlockAccess implements IBlockAccess {
         if (layerMode == ClientPreviewManager.LayerMode.BELOW_AND_CURRENT && y >= layerY) {
             return false;
         }
-        int strideZ = sizeX;
-        int strideY = sizeZ * sizeX;
-        int idx = y * strideY + z * strideZ + x;
-        return paletteOpaque[snapshot.getPaletteIndexLinear(idx - 1)]
-            && paletteOpaque[snapshot.getPaletteIndexLinear(idx + 1)]
-            && paletteOpaque[snapshot.getPaletteIndexLinear(idx - strideZ)]
-            && paletteOpaque[snapshot.getPaletteIndexLinear(idx + strideZ)]
-            && paletteOpaque[snapshot.getPaletteIndexLinear(idx - strideY)]
-            && paletteOpaque[snapshot.getPaletteIndexLinear(idx + strideY)];
+        return paletteOpaque[snapshot.getPaletteIndex(x - 1, y, z)]
+            && paletteOpaque[snapshot.getPaletteIndex(x + 1, y, z)]
+            && paletteOpaque[snapshot.getPaletteIndex(x, y, z - 1)]
+            && paletteOpaque[snapshot.getPaletteIndex(x, y, z + 1)]
+            && paletteOpaque[snapshot.getPaletteIndex(x, y - 1, z)]
+            && paletteOpaque[snapshot.getPaletteIndex(x, y + 1, z)];
     }
 
     private boolean isVisible(int x, int y, int z) {
@@ -185,7 +182,7 @@ public class PreviewBlockAccess implements IBlockAccess {
         if (!isVisible(x, y, z)) {
             return Blocks.air;
         }
-        int pIdx = snapshot.getPaletteIndexLinear((y * sizeZ + z) * sizeX + x);
+        int pIdx = snapshot.getPaletteIndex(x, y, z);
         return paletteBlocks[pIdx];
     }
 
@@ -204,7 +201,7 @@ public class PreviewBlockAccess implements IBlockAccess {
         if (!isVisible(x, y, z)) {
             return 0;
         }
-        return snapshot.getPaletteBlockData(snapshot.getPaletteIndexLinear((y * sizeZ + z) * sizeX + x));
+        return snapshot.getPaletteBlockData(snapshot.getPaletteIndex(x, y, z));
     }
 
     @Override
@@ -237,7 +234,7 @@ public class PreviewBlockAccess implements IBlockAccess {
         if (!isVisible(x, y, z)) {
             return _default;
         }
-        int pIdx = snapshot.getPaletteIndexLinear((y * sizeZ + z) * sizeX + x);
+        int pIdx = snapshot.getPaletteIndex(x, y, z);
         if (paletteBlocks[pIdx] == Blocks.air) {
             return _default;
         }

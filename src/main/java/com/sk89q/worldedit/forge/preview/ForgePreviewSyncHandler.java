@@ -47,12 +47,15 @@ import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.Vector;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.WorldEditException;
+import com.sk89q.worldedit.blocks.BaseBlock;
+import com.sk89q.worldedit.blocks.BlockID;
 import com.sk89q.worldedit.command.ClipboardCommands;
 import com.sk89q.worldedit.command.HistoryCommands;
 import com.sk89q.worldedit.command.PreviewCommands;
 import com.sk89q.worldedit.command.SchematicCommands;
 import com.sk89q.worldedit.command.tool.BrushTool;
 import com.sk89q.worldedit.command.tool.InvalidToolBindException;
+import com.sk89q.worldedit.command.tool.Tool;
 import com.sk89q.worldedit.command.tool.brush.ClipboardBrush;
 import com.sk89q.worldedit.command.tool.brush.CylinderBrush;
 import com.sk89q.worldedit.command.tool.brush.GravityBrush;
@@ -69,6 +72,7 @@ import com.sk89q.worldedit.extension.platform.permission.ActorSelectorLimits;
 import com.sk89q.worldedit.extent.NullExtent;
 import com.sk89q.worldedit.forge.ForgeWorldEdit;
 import com.sk89q.worldedit.forge.preview.net.PacketBrushAction;
+import com.sk89q.worldedit.forge.preview.net.PacketBrushClipboard;
 import com.sk89q.worldedit.forge.preview.net.PacketBrushSync;
 import com.sk89q.worldedit.forge.preview.net.PacketLoadSchematic;
 import com.sk89q.worldedit.forge.preview.net.PacketOpenPreviewGui;
@@ -87,9 +91,11 @@ import com.sk89q.worldedit.function.RegionMaskingFilter;
 import com.sk89q.worldedit.function.block.BlockReplace;
 import com.sk89q.worldedit.function.factory.Apply;
 import com.sk89q.worldedit.function.mask.AbstractMask;
+import com.sk89q.worldedit.function.mask.BlockMask;
 import com.sk89q.worldedit.function.mask.Mask;
 import com.sk89q.worldedit.function.mask.Mask2D;
 import com.sk89q.worldedit.function.operation.Operation;
+import com.sk89q.worldedit.function.pattern.BlockPattern;
 import com.sk89q.worldedit.function.pattern.Pattern;
 import com.sk89q.worldedit.function.visitor.RegionVisitor;
 import com.sk89q.worldedit.regions.Region;
@@ -125,6 +131,7 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 public class ForgePreviewSyncHandler implements PreviewSyncHandler {
 
     private static final int MAX_CHUNKS_PER_TICK = 32;
+    private static final int CLIPBOARD_BRUSH_MAX_BLOCKS = 262_144;
     private static final String PERM_LOAD = "worldedit.clipboard.load|worldedit.schematic.load";
     private static final String PERM_PREVIEW = "worldedit.clipboard.paste|worldedit.schematic.load|worldedit.clipboard.load";
     private static final String PERM_TRANSFORM = "worldedit.clipboard.paste|worldedit.schematic.load|worldedit.clipboard.load|worldedit.clipboard.rotate|worldedit.clipboard.flip";
@@ -213,7 +220,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         final int dimensionId = mp.dimension;
         LocalConfiguration config = WorldEdit.getInstance()
             .getConfiguration();
-        final int maxBlocks = config != null ? config.maxPreviewBlocks : 33554432;
+        final int maxBlocks = config != null ? config.maxPreviewBlocks : 67108864;
 
         // Snapshot immutable transform reference before handing off to background thread.
         final ClipboardHolder snapshotHolder = new ClipboardHolder(holder.getClipboard(), holder.getWorldData());
@@ -253,10 +260,11 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
                 if (snapshot.getVolume() >= 100000L) {
                     logger.log(
                         Level.INFO,
-                        "Built preview snapshot for {0}: {1}x{2}x{3} (nonAir={4}, blocks={5}) in {6}ms, encoded to {7} bytes ({8} chunks) in {9}ms",
+                        "Built preview snapshot for {0}: {1}x{2}x{3} (nonAir={4}, sparse={5}, sec={6}, blocks={7}) in {8}ms, encoded to {9} bytes ({10} chunks) in {11}ms",
                         new Object[] { player.getName(), snapshot.getSizeX(), snapshot.getSizeY(), snapshot.getSizeZ(),
-                            snapshot.getNonAirBlockCount(), snapshot.isBlocksIncluded(), (tSnap - t0), encoded.length,
-                            chunks.length, (tDone - tSnap) });
+                            snapshot.getNonAirBlockCount(), snapshot.isSparse(), snapshot.getNonEmptySectionCount(),
+                            snapshot.isBlocksIncluded(), (tSnap - t0), encoded.length, chunks.length,
+                            (tDone - tSnap) });
                 }
 
                 if (pipeline.generation.get() != generation) {
@@ -265,6 +273,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
 
                 final boolean wireframeFallback = !snapshot.isBlocksIncluded();
                 final long volume = snapshot.getVolume();
+                final int nonAir = snapshot.getNonAirBlockCount();
 
                 serverTasks.offer(() -> {
                     if (pipeline.generation.get() != generation) {
@@ -275,11 +284,16 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
                         return;
                     }
                     if (wireframeFallback) {
-                        wrapPlayer(target).print(
-                            "Preview volume (" + volume
-                                + " blocks) exceeds maxPreviewBlocks ("
+                        String reason = volume > PreviewSnapshot.MAX_SPARSE_VOLUME
+                            ? ("bounding volume " + volume + " exceeds 1B max")
+                            : (nonAir + "+ non-air blocks exceeds maxPreviewBlocks ("
                                 + maxBlocks
-                                + "); showing wireframe only. Adjust preview.maxPreviewBlocks in worldedit.cfg.");
+                                + ") or sparse section cap ("
+                                + PreviewSnapshot.MAX_SPARSE_NON_EMPTY_SECTIONS
+                                + ")");
+                        wrapPlayer(target).print(
+                            "Preview " + reason
+                                + "; showing wireframe only. Adjust preview.maxPreviewBlocks in worldedit.cfg (0 = unlimited).");
                     }
                     pipeline.outboundChunks.clear();
                     for (int i = 0; i < chunks.length; i++) {
@@ -1053,6 +1067,77 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
             .get(player);
         BrushSnapshot snapshot = BrushSnapshot.fromSession(session);
         PreviewNetwork.CHANNEL.sendTo(new PacketBrushSync(snapshot), mp);
+
+        if (executor.isShutdown()) {
+            return;
+        }
+
+        final PlayerPipeline pipeline = pipelineFor(uuid);
+        final int brushGen = pipeline.brushClipboardGen.incrementAndGet();
+        pipeline.outboundBrushChunks.clear();
+
+        Map<Integer, Tool> tools = session.getBoundTools();
+        for (Map.Entry<Integer, Tool> mapEntry : tools.entrySet()) {
+            Tool rawTool = mapEntry.getValue();
+            if (!(rawTool instanceof BrushTool)) {
+                continue;
+            }
+            BrushTool bt = (BrushTool) rawTool;
+            if (!(bt.getBrush() instanceof ClipboardBrush)) {
+                continue;
+            }
+            ClipboardBrush cb = (ClipboardBrush) bt.getBrush();
+            ClipboardHolder holder = cb.getClipboardHolder();
+            if (holder == null || holder.getClipboard() == null) {
+                continue;
+            }
+            final int itemId = mapEntry.getKey();
+            final int dimId = mp.dimension;
+            final ClipboardHolder snapshotHolder = new ClipboardHolder(holder.getClipboard(), holder.getWorldData());
+            snapshotHolder.setTransform(holder.getTransform());
+
+            executor.submit(() -> {
+                if (pipeline.brushClipboardGen.get() != brushGen) {
+                    return;
+                }
+                try {
+                    PreviewSnapshot clipSnap = PreviewSnapshot.fromClipboard(
+                        snapshotHolder,
+                        snapshotHolder.getWorldData(),
+                        "ClipboardBrush",
+                        Vector.ZERO,
+                        brushGen,
+                        dimId,
+                        CLIPBOARD_BRUSH_MAX_BLOCKS,
+                        () -> pipeline.brushClipboardGen.get() != brushGen);
+                    if (clipSnap == null || pipeline.brushClipboardGen.get() != brushGen) {
+                        return;
+                    }
+                    if (!clipSnap.isBlocksIncluded()) {
+                        serverTasks.offer(() -> {
+                            if (pipeline.brushClipboardGen.get() == brushGen) {
+                                pipeline.outboundBrushChunks
+                                    .offer(new PacketBrushClipboard(itemId, brushGen, 0, 0, new byte[0]));
+                            }
+                        });
+                        return;
+                    }
+                    byte[] encoded = PreviewSnapshotCodec.encode(clipSnap);
+                    final byte[][] chunks = PreviewSnapshotCodec.splitIntoChunks(encoded);
+                    serverTasks.offer(() -> {
+                        if (pipeline.brushClipboardGen.get() != brushGen) {
+                            return;
+                        }
+                        for (int i = 0; i < chunks.length; i++) {
+                            pipeline.outboundBrushChunks
+                                .offer(new PacketBrushClipboard(itemId, brushGen, i, chunks.length, chunks[i]));
+                        }
+                    });
+                } catch (Throwable t) {
+                    logger.log(Level.FINE, "Failed to encode clipboard brush preview for item " + itemId, t);
+                }
+            });
+        }
     }
 
     private void processBrushAction(UUID uuid, PacketBrushAction msg) {
@@ -1110,6 +1195,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         int height = msg.getHeight();
         int range = msg.getRange() > 0 ? Math.min(msg.getRange(), 500) : -1;
         boolean hollow = msg.isHollow();
+        byte flags = msg.getFlags();
         byte kind = msg.getBrushKind();
 
         we.checkMaxBrushRadius(radius);
@@ -1123,7 +1209,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
             .trim();
         Mask mask = null;
         String maskLabel = null;
-        if (!maskInput.isEmpty()) {
+        if (!maskInput.isEmpty() && kind != BrushSnapshot.KIND_EXTINGUISH) {
             try {
                 mask = we.getMaskFactory()
                     .parseFromInput(maskInput, ctx);
@@ -1213,6 +1299,19 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
                 confirm = String.format("Gravity brush configured (R:%.0f%s).", radius, fullY ? ", FullY" : "");
                 break;
             }
+            case BrushSnapshot.KIND_EXTINGUISH: {
+                if (!checkAnyPermission(player, "worldedit.brush.ex")) return;
+                tool = session.getBrushTool(item);
+                tool.setFill(new BlockPattern(new BaseBlock(0)));
+                tool.setOperationLabel("Extinguish");
+                tool.setMaterialLabel("air");
+                tool.setSize(radius);
+                tool.setBrush(new SphereBrush(), "worldedit.brush.ex");
+                mask = new BlockMask(player.getWorld(), new BaseBlock(BlockID.FIRE));
+                maskLabel = "fire";
+                confirm = String.format("Extinguish brush configured (R:%.0f).", radius);
+                break;
+            }
             case BrushSnapshot.KIND_CLIPBOARD: {
                 if (!checkAnyPermission(player, "worldedit.brush.clipboard")) return;
                 ClipboardHolder holder = session.getClipboard();
@@ -1221,11 +1320,16 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
                 we.checkMaxBrushRadius(size.getBlockX());
                 we.checkMaxBrushRadius(size.getBlockY());
                 we.checkMaxBrushRadius(size.getBlockZ());
+                boolean ignoreAir = (flags & PacketBrushAction.FLAG_CLIP_IGNORE_AIR) != 0;
+                boolean useOrigin = (flags & PacketBrushAction.FLAG_CLIP_USE_ORIGIN) != 0;
                 tool = session.getBrushTool(item);
                 tool.setOperationLabel(null);
                 tool.setMaterialLabel(null);
-                tool.setBrush(new ClipboardBrush(holder, true, false), "worldedit.brush.clipboard");
-                confirm = "Clipboard brush configured.";
+                tool.setBrush(new ClipboardBrush(holder, ignoreAir, useOrigin), "worldedit.brush.clipboard");
+                confirm = String.format(
+                    "Clipboard brush configured (%s%s).",
+                    ignoreAir ? "ignore air" : "with air",
+                    useOrigin ? ", origin" : ", centered");
                 break;
             }
             case BrushSnapshot.KIND_SPHERE:
@@ -1309,6 +1413,8 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
     private static final class PlayerPipeline {
 
         private final AtomicInteger generation = new AtomicInteger();
+        private final AtomicInteger brushClipboardGen = new AtomicInteger();
         private final Queue<PacketPreviewChunk> outboundChunks = new ArrayDeque<PacketPreviewChunk>();
+        private final Queue<PacketBrushClipboard> outboundBrushChunks = new ArrayDeque<PacketBrushClipboard>();
     }
 }

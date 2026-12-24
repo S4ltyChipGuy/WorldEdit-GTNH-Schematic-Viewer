@@ -232,14 +232,25 @@ public class PreviewRenderer {
         int secZ = (sz + 15) >> 4;
         boolean[] nonEmpty = new boolean[secX * secY * secZ];
 
-        int idx = 0;
-        for (int ly = 0; ly < sy; ly++) {
-            int syBase = (ly >> 4) * secZ * secX;
-            for (int lz = 0; lz < sz; lz++) {
-                int szBase = syBase + (lz >> 4) * secX;
-                for (int lx = 0; lx < sx; lx++) {
-                    if (snapshot.getPaletteIndexLinear(idx++) != 0) {
-                        nonEmpty[szBase + (lx >> 4)] = true;
+        if (snapshot.isSparse()) {
+            int secIdx = 0;
+            for (int syi = 0; syi < secY; syi++) {
+                for (int szi = 0; szi < secZ; szi++) {
+                    for (int sxi = 0; sxi < secX; sxi++) {
+                        nonEmpty[secIdx++] = snapshot.hasNonEmptySection(sxi, syi, szi);
+                    }
+                }
+            }
+        } else {
+            int idx = 0;
+            for (int ly = 0; ly < sy; ly++) {
+                int syBase = (ly >> 4) * secZ * secX;
+                for (int lz = 0; lz < sz; lz++) {
+                    int szBase = syBase + (lz >> 4) * secX;
+                    for (int lx = 0; lx < sx; lx++) {
+                        if (snapshot.getPaletteIndexLinear(idx++) != 0) {
+                            nonEmpty[szBase + (lx >> 4)] = true;
+                        }
                     }
                 }
             }

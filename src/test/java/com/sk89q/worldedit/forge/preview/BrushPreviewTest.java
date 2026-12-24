@@ -306,8 +306,9 @@ public class BrushPreviewTest {
 
         PacketBrushAction action = new PacketBrushAction(
             PacketBrushAction.ACTION_CONFIGURE,
-            BrushSnapshot.KIND_SPHERE,
+            BrushSnapshot.KIND_CLIPBOARD,
             true,
+            (byte) (PacketBrushAction.FLAG_CLIP_IGNORE_AIR | PacketBrushAction.FLAG_CLIP_USE_ORIGIN),
             4.0D,
             3,
             250,
@@ -321,6 +322,7 @@ public class BrushPreviewTest {
             assertEquals(action.getAction(), decoded.getAction());
             assertEquals(action.getBrushKind(), decoded.getBrushKind());
             assertEquals(action.isHollow(), decoded.isHollow());
+            assertEquals(action.getFlags(), decoded.getFlags());
             assertEquals(action.getRadius(), decoded.getRadius(), 0.0001D);
             assertEquals(action.getHeight(), decoded.getHeight());
             assertEquals(action.getRange(), decoded.getRange());
@@ -328,6 +330,30 @@ public class BrushPreviewTest {
             assertEquals(action.getMask(), decoded.getMask());
         } finally {
             actBuf.release();
+        }
+    }
+
+    @Test
+    public void packetBrushClipboardRoundtrip() {
+        byte[] sample = new byte[] { 1, 2, 3, 4, 5, -1, 42 };
+        com.sk89q.worldedit.forge.preview.net.PacketBrushClipboard pkt = new com.sk89q.worldedit.forge.preview.net.PacketBrushClipboard(
+            285,
+            17,
+            2,
+            5,
+            sample);
+        ByteBuf buf = Unpooled.buffer();
+        try {
+            pkt.toBytes(buf);
+            com.sk89q.worldedit.forge.preview.net.PacketBrushClipboard decoded = new com.sk89q.worldedit.forge.preview.net.PacketBrushClipboard();
+            decoded.fromBytes(buf);
+            assertEquals(285, decoded.getItemId());
+            assertEquals(17, decoded.getRevision());
+            assertEquals(2, decoded.getChunkIndex());
+            assertEquals(5, decoded.getTotalChunks());
+            org.junit.Assert.assertArrayEquals(sample, decoded.getData());
+        } finally {
+            buf.release();
         }
     }
 }

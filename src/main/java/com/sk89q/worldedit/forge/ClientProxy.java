@@ -24,6 +24,7 @@ import com.sk89q.worldedit.forge.preview.client.ClientPreviewManager;
 import com.sk89q.worldedit.forge.preview.client.ClientSelectionManager;
 import com.sk89q.worldedit.forge.preview.client.PreviewRenderer;
 import com.sk89q.worldedit.forge.preview.client.SelectionRenderer;
+import com.sk89q.worldedit.forge.preview.net.PacketBrushClipboard;
 import com.sk89q.worldedit.forge.preview.net.PacketBrushSync;
 import com.sk89q.worldedit.forge.preview.net.PacketOpenPreviewGui;
 import com.sk89q.worldedit.forge.preview.net.PacketPreviewAnchor;
@@ -89,6 +90,12 @@ public class ClientProxy extends CommonProxy {
     public void onBrushSyncPacket(PacketBrushSync packet) {
         ClientBrushManager.getInstance()
             .handleBrushSync(packet);
+    }
+
+    @Override
+    public void onBrushClipboardPacket(PacketBrushClipboard packet) {
+        ClientBrushManager.getInstance()
+            .handleBrushClipboard(packet);
     }
 
 }

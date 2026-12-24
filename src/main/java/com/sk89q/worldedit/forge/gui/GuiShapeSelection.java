@@ -16,12 +16,18 @@
 
 package com.sk89q.worldedit.forge.gui;
 
+import java.util.List;
+
+import net.minecraft.block.Block;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiTextField;
+import net.minecraft.item.ItemBlock;
+import net.minecraft.item.ItemStack;
 
 import org.lwjgl.input.Keyboard;
 
+import com.sk89q.worldedit.forge.gui.ClientBlockCatalog.ResolvedToken;
 import com.sk89q.worldedit.forge.preview.SelectionSnapshot;
 import com.sk89q.worldedit.forge.preview.VoxelShellBuilder;
 import com.sk89q.worldedit.forge.preview.client.ClientPreviewManager;
@@ -33,8 +39,8 @@ import com.sk89q.worldedit.session.PreviewSyncHandler;
  */
 public class GuiShapeSelection extends GuiScreen {
 
-    private static final int PANEL_WIDTH = 216;
-    private static final int PANEL_HEIGHT = 248;
+    private static final int PANEL_WIDTH = 224;
+    private static final int PANEL_HEIGHT = 274;
 
     private static final int BTN_TAB_SCHEMATIC = 1;
     private static final int BTN_TAB_SHAPES = 2;
@@ -53,6 +59,8 @@ public class GuiShapeSelection extends GuiScreen {
     private static final int BTN_LIVE_CURSOR = 22;
     private static final int BTN_NATIVE_CUI = 23;
 
+    private static final int BTN_PICK = 25;
+
     private static final int BTN_FILL = 30;
     private static final int BTN_HOLLOW = 31;
     private static final int BTN_CLEAR = 32;
@@ -64,6 +72,7 @@ public class GuiShapeSelection extends GuiScreen {
     private int panelTop;
 
     private GuiTextField patternField;
+    private String patternTextCache;
     private GuiButton styleBtn;
     private GuiButton fillModeBtn;
     private GuiButton liveBtn;
@@ -86,48 +95,50 @@ public class GuiShapeSelection extends GuiScreen {
         int x0 = panelLeft + 8;
 
         // Top tab bar: [Schematic] | [Shapes] | [Brush]
-        GuiButton tabSchem = new GuiButton(BTN_TAB_SCHEMATIC, x0, panelTop + 6, 64, 16, "Schematic");
-        GuiButton tabShapes = new GuiButton(BTN_TAB_SHAPES, x0 + 68, panelTop + 6, 64, 16, "\u00a7bShapes");
+        GuiButton tabSchem = new GuiButton(BTN_TAB_SCHEMATIC, x0, panelTop + 6, 66, 16, "Schematic");
+        GuiButton tabShapes = new GuiButton(BTN_TAB_SHAPES, x0 + 70, panelTop + 6, 66, 16, "\u00a7bShapes");
         tabShapes.enabled = false;
-        GuiButton tabBrush = new GuiButton(BTN_TAB_BRUSH, x0 + 136, panelTop + 6, 64, 16, "Brush");
+        GuiButton tabBrush = new GuiButton(BTN_TAB_BRUSH, x0 + 140, panelTop + 6, 68, 16, "Brush");
         this.buttonList.add(tabSchem);
         this.buttonList.add(tabShapes);
         this.buttonList.add(tabBrush);
 
         // 7 shape modes (2 compact rows)
-        this.buttonList.add(modeButtons[0] = new GuiButton(BTN_MODE_CUBOID, x0, panelTop + 36, 48, 18, "Cuboid"));
-        this.buttonList.add(modeButtons[1] = new GuiButton(BTN_MODE_EXTEND, x0 + 50, panelTop + 36, 48, 18, "Extend"));
-        this.buttonList.add(modeButtons[2] = new GuiButton(BTN_MODE_SPHERE, x0 + 100, panelTop + 36, 48, 18, "Sphere"));
+        this.buttonList.add(modeButtons[0] = new GuiButton(BTN_MODE_CUBOID, x0, panelTop + 36, 50, 18, "Cuboid"));
+        this.buttonList.add(modeButtons[1] = new GuiButton(BTN_MODE_EXTEND, x0 + 52, panelTop + 36, 50, 18, "Extend"));
+        this.buttonList.add(modeButtons[2] = new GuiButton(BTN_MODE_SPHERE, x0 + 104, panelTop + 36, 50, 18, "Sphere"));
         this.buttonList
-            .add(modeButtons[3] = new GuiButton(BTN_MODE_ELLIPSOID, x0 + 150, panelTop + 36, 50, 18, "Ellips."));
+            .add(modeButtons[3] = new GuiButton(BTN_MODE_ELLIPSOID, x0 + 156, panelTop + 36, 52, 18, "Ellips."));
 
-        this.buttonList.add(modeButtons[4] = new GuiButton(BTN_MODE_CYL, x0, panelTop + 56, 65, 18, "Cylinder"));
-        this.buttonList.add(modeButtons[5] = new GuiButton(BTN_MODE_POLY, x0 + 67, panelTop + 56, 65, 18, "Poly 2D"));
-        this.buttonList.add(modeButtons[6] = new GuiButton(BTN_MODE_CONVEX, x0 + 134, panelTop + 56, 66, 18, "Convex"));
+        this.buttonList.add(modeButtons[4] = new GuiButton(BTN_MODE_CYL, x0, panelTop + 56, 68, 18, "Cylinder"));
+        this.buttonList.add(modeButtons[5] = new GuiButton(BTN_MODE_POLY, x0 + 70, panelTop + 56, 68, 18, "Poly 2D"));
+        this.buttonList.add(modeButtons[6] = new GuiButton(BTN_MODE_CONVEX, x0 + 140, panelTop + 56, 68, 18, "Convex"));
 
         // Visual toggles (2x2)
-        this.buttonList.add(styleBtn = new GuiButton(BTN_STYLE, x0, panelTop + 106, 98, 18, ""));
-        this.buttonList.add(fillModeBtn = new GuiButton(BTN_FILL_MODE, x0 + 102, panelTop + 106, 98, 18, ""));
-        this.buttonList.add(liveBtn = new GuiButton(BTN_LIVE_CURSOR, x0, panelTop + 126, 98, 18, ""));
-        this.buttonList.add(cuiBtn = new GuiButton(BTN_NATIVE_CUI, x0 + 102, panelTop + 126, 98, 18, ""));
+        this.buttonList.add(styleBtn = new GuiButton(BTN_STYLE, x0, panelTop + 106, 102, 18, ""));
+        this.buttonList.add(fillModeBtn = new GuiButton(BTN_FILL_MODE, x0 + 106, panelTop + 106, 102, 18, ""));
+        this.buttonList.add(liveBtn = new GuiButton(BTN_LIVE_CURSOR, x0, panelTop + 126, 102, 18, ""));
+        this.buttonList.add(cuiBtn = new GuiButton(BTN_NATIVE_CUI, x0 + 106, panelTop + 126, 102, 18, ""));
 
-        // Pattern input field (empty = block in hand)
-        String prevPattern = patternField != null ? patternField.getText()
-            : ClientSelectionManager.getInstance()
-                .getLastPattern();
-        patternField = new GuiTextField(this.fontRendererObj, x0, panelTop + 162, 200, 18);
+        // Pattern input field + GTNH Block Picker button (empty = block in hand)
+        String prevPattern = patternTextCache != null ? patternTextCache
+            : (patternField != null ? patternField.getText()
+                : ClientSelectionManager.getInstance()
+                    .getLastPattern());
+        patternField = new GuiTextField(this.fontRendererObj, x0, panelTop + 162, 166, 17);
         patternField.setMaxStringLength(128);
         patternField.setText(prevPattern);
         patternField.setFocused(false);
+        this.buttonList.add(new GuiButton(BTN_PICK, x0 + 170, panelTop + 161, 38, 19, "Pick"));
 
         // Quick actions (2x3)
-        this.buttonList.add(fillBtn = new GuiButton(BTN_FILL, x0, panelTop + 188, 64, 20, "\u00a7aFill"));
-        this.buttonList.add(hollowBtn = new GuiButton(BTN_HOLLOW, x0 + 68, panelTop + 188, 64, 20, "\u00a7bHollow"));
-        this.buttonList.add(clearBtn = new GuiButton(BTN_CLEAR, x0 + 136, panelTop + 188, 64, 20, "\u00a7eClear"));
+        this.buttonList.add(fillBtn = new GuiButton(BTN_FILL, x0, panelTop + 214, 66, 20, "\u00a7aFill"));
+        this.buttonList.add(hollowBtn = new GuiButton(BTN_HOLLOW, x0 + 70, panelTop + 214, 66, 20, "\u00a7bHollow"));
+        this.buttonList.add(clearBtn = new GuiButton(BTN_CLEAR, x0 + 140, panelTop + 214, 68, 20, "\u00a7eClear"));
 
-        this.buttonList.add(copy3dBtn = new GuiButton(BTN_COPY_3D, x0, panelTop + 211, 64, 20, "Copy -> 3D"));
-        this.buttonList.add(new GuiButton(BTN_UNDO, x0 + 68, panelTop + 211, 64, 20, "Undo"));
-        this.buttonList.add(deselBtn = new GuiButton(BTN_DESEL, x0 + 136, panelTop + 211, 64, 20, "\u00a7cDesel"));
+        this.buttonList.add(copy3dBtn = new GuiButton(BTN_COPY_3D, x0, panelTop + 237, 66, 20, "Copy -> 3D"));
+        this.buttonList.add(new GuiButton(BTN_UNDO, x0 + 70, panelTop + 237, 66, 20, "Undo"));
+        this.buttonList.add(deselBtn = new GuiButton(BTN_DESEL, x0 + 140, panelTop + 237, 68, 20, "\u00a7cDesel"));
 
         ClientSelectionManager.getInstance()
             .requestSync();
@@ -138,8 +149,9 @@ public class GuiShapeSelection extends GuiScreen {
     public void onGuiClosed() {
         Keyboard.enableRepeatEvents(false);
         if (patternField != null) {
+            patternTextCache = patternField.getText();
             ClientSelectionManager.getInstance()
-                .setLastPattern(patternField.getText());
+                .setLastPattern(patternTextCache);
         }
     }
 
@@ -203,6 +215,18 @@ public class GuiShapeSelection extends GuiScreen {
                 return;
             case BTN_TAB_BRUSH:
                 previewMgr.openGui(PreviewSyncHandler.GUI_BRUSH);
+                return;
+            case BTN_PICK:
+                patternTextCache = pattern;
+                this.mc.displayGuiScreen(new GuiBlockPicker(this, "Pick Shape Block (GTNH)", true, true, (tok, mix) -> {
+                    String current = patternTextCache != null ? patternTextCache.trim() : "";
+                    if (mix && !current.isEmpty()) {
+                        patternTextCache = current + "," + tok;
+                    } else {
+                        patternTextCache = tok;
+                    }
+                    mgr.setLastPattern(patternTextCache);
+                }));
                 return;
             case BTN_MODE_CUBOID:
                 mgr.setMode(SelectionSnapshot.MODE_CUBOID);
@@ -278,8 +302,9 @@ public class GuiShapeSelection extends GuiScreen {
         }
         if (patternField != null && patternField.isFocused()) {
             patternField.textboxKeyTyped(typedChar, keyCode);
+            patternTextCache = patternField.getText();
             ClientSelectionManager.getInstance()
-                .setLastPattern(patternField.getText());
+                .setLastPattern(patternTextCache);
             return;
         }
         super.keyTyped(typedChar, keyCode);
@@ -296,20 +321,20 @@ public class GuiShapeSelection extends GuiScreen {
         drawVerticalLine(panelLeft, panelTop, panelTop + PANEL_HEIGHT - 1, 0xFF3A8FB7);
         drawVerticalLine(panelLeft + PANEL_WIDTH - 1, panelTop, panelTop + PANEL_HEIGHT - 1, 0xFF3A8FB7);
 
-        this.fontRendererObj.drawStringWithShadow("Wand Shape Mode", panelLeft + 8, panelTop + 25, 0x7FE3FF);
+        int x0 = panelLeft + 8;
+        this.fontRendererObj.drawStringWithShadow("Wand Shape Mode", x0, panelTop + 25, 0x7FE3FF);
 
         // Live selection readout box
-        drawRect(panelLeft + 8, panelTop + 78, panelLeft + PANEL_WIDTH - 8, panelTop + 102, 0x66000000);
+        drawRect(x0, panelTop + 78, panelLeft + PANEL_WIDTH - 8, panelTop + 102, 0x66000000);
         if (snap == null || (!snap.hasPrimary() && !snap.isDefined())) {
-            this.fontRendererObj
-                .drawStringWithShadow("Left-click with wand to start", panelLeft + 12, panelTop + 81, 0xAAAAAA);
+            this.fontRendererObj.drawStringWithShadow("Left-click with wand to start", x0 + 4, panelTop + 81, 0xAAAAAA);
             String ext = mgr.isExternalCuiPresent() ? "External WECUI detected" : "Blocky voxel CUI active";
-            this.fontRendererObj.drawStringWithShadow(ext, panelLeft + 12, panelTop + 91, 0x7799AA);
+            this.fontRendererObj.drawStringWithShadow(ext, x0 + 4, panelTop + 91, 0x7799AA);
         } else {
             String dimsLine = snap.getModeName() + " | " + snap.getDimensionSummary();
             this.fontRendererObj.drawStringWithShadow(
                 this.fontRendererObj.trimStringToWidth(dimsLine, PANEL_WIDTH - 24),
-                panelLeft + 12,
+                x0 + 4,
                 panelTop + 81,
                 0xFFFFFF);
             String counts;
@@ -321,25 +346,95 @@ public class GuiShapeSelection extends GuiScreen {
             }
             this.fontRendererObj.drawStringWithShadow(
                 this.fontRendererObj.trimStringToWidth(counts, PANEL_WIDTH - 24),
-                panelLeft + 12,
+                x0 + 4,
                 panelTop + 91,
                 0x88E5CC);
         }
 
-        this.fontRendererObj
-            .drawStringWithShadow("Pattern (blank = item in hand):", panelLeft + 8, panelTop + 150, 0xBBBBBB);
+        this.fontRendererObj.drawStringWithShadow("Block / Pattern (blank = hand):", x0, panelTop + 150, 0xBBBBBB);
         if (patternField != null) {
             patternField.drawTextBox();
         }
+
+        drawBlockPreviewBar(x0, panelTop + 183, PANEL_WIDTH - 16);
 
         drawCenteredString(
             this.fontRendererObj,
             "Block-aligned voxel preview  |  Esc close",
             panelLeft + PANEL_WIDTH / 2,
-            panelTop + 236,
+            panelTop + 262,
             0x999999);
 
         super.drawScreen(mouseX, mouseY, partialTicks);
+    }
+
+    private void drawBlockPreviewBar(int x, int y, int width) {
+        drawRect(x, y, x + width, y + 24, 0x880B0F16);
+        String raw = patternField != null ? patternField.getText()
+            .trim() : "";
+        if (raw.isEmpty()) {
+            ItemStack held = this.mc != null && this.mc.thePlayer != null ? this.mc.thePlayer.getCurrentEquippedItem()
+                : null;
+            if (held != null && held.getItem() instanceof ItemBlock) {
+                Block b = Block.getBlockFromItem(held.getItem());
+                int id = b != null ? Block.getIdFromBlock(b) : 0;
+                int meta = Math.max(0, held.getItemDamage());
+                ItemStack icon = new ItemStack(held.getItem(), 1, meta);
+                ClientBlockCatalog.drawBlockIcon(this.mc, icon, x + 4, y + 4);
+                String name = b != null
+                    ? ClientBlockCatalog
+                        .safeDisplayName(b, icon, String.valueOf(Block.blockRegistry.getNameForObject(b)))
+                    : "Block";
+                this.fontRendererObj.drawStringWithShadow(
+                    this.fontRendererObj.trimStringToWidth("Hand: " + name, width - 26),
+                    x + 24,
+                    y + 3,
+                    0x88E5CC);
+                this.fontRendererObj
+                    .drawStringWithShadow("ID " + ClientBlockCatalog.formatIdMeta(id, meta), x + 24, y + 13, 0x99AABB);
+            } else {
+                this.fontRendererObj.drawStringWithShadow("Blank = block in hand (none held)", x + 6, y + 8, 0xAAAAAA);
+            }
+            return;
+        }
+
+        List<ResolvedToken> tokens = ClientBlockCatalog.resolveTokens(raw, this.mc);
+        if (tokens.isEmpty()) {
+            return;
+        }
+        if (tokens.size() == 1) {
+            ResolvedToken tok = tokens.get(0);
+            if (tok.stack != null) {
+                ClientBlockCatalog.drawBlockIcon(this.mc, tok.stack, x + 4, y + 4);
+            }
+            int tx = tok.stack != null ? x + 24 : x + 6;
+            int color = tok.valid ? 0xFFFFFF : 0xFF6666;
+            this.fontRendererObj.drawStringWithShadow(
+                this.fontRendererObj.trimStringToWidth(tok.percentPrefix + tok.displayName, width - (tx - x) - 4),
+                tx,
+                y + 3,
+                color);
+            String sub = tok.valid
+                ? (tok.blockId >= 0 ? ("ID " + ClientBlockCatalog.formatIdMeta(tok.blockId, tok.meta)) : "Special")
+                : "Not found - click Pick to browse";
+            this.fontRendererObj.drawStringWithShadow(sub, tx, y + 13, tok.valid ? 0x99CCFF : 0xFF9966);
+        } else {
+            int ix = x + 4;
+            int shown = Math.min(4, tokens.size());
+            boolean anyInvalid = false;
+            for (int i = 0; i < shown; i++) {
+                ResolvedToken tok = tokens.get(i);
+                if (!tok.valid) {
+                    anyInvalid = true;
+                }
+                if (tok.stack != null) {
+                    ClientBlockCatalog.drawBlockIcon(this.mc, tok.stack, ix, y + 4);
+                    ix += 18;
+                }
+            }
+            String label = tokens.size() + " block mix" + (anyInvalid ? " \u00a7c(!)" : "");
+            this.fontRendererObj.drawStringWithShadow(label, Math.max(ix + 4, x + 24), y + 8, 0xFFE388);
+        }
     }
 
     @Override
