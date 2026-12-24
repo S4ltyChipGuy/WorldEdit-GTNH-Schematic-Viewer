@@ -528,6 +528,7 @@ public final class BrushSnapshot {
         private final int clipOffsetX;
         private final int clipOffsetY;
         private final int clipOffsetZ;
+        private transient String cachedGeometryKey;
 
         public Entry(int itemId, byte brushKind, boolean hollow, double radius, int height, int range, boolean hasBlock,
             int blockId, int blockMeta, @Nullable String brushLabel, @Nullable String materialLabel,
@@ -853,30 +854,35 @@ public final class BrushSnapshot {
         }
 
         public String getGeometryCacheKey() {
-            return brushKind + "|"
-                + hollow
-                + "|"
-                + Double.doubleToLongBits(radius)
-                + "|"
-                + height
-                + "|"
-                + hasBlock
-                + "|"
-                + blockId
-                + "|"
-                + blockMeta
-                + "|"
-                + clipSizeX
-                + "|"
-                + clipSizeY
-                + "|"
-                + clipSizeZ
-                + "|"
-                + clipOffsetX
-                + "|"
-                + clipOffsetY
-                + "|"
-                + clipOffsetZ;
+            String key = cachedGeometryKey;
+            if (key == null) {
+                key = brushKind + "|"
+                    + hollow
+                    + "|"
+                    + Double.doubleToLongBits(radius)
+                    + "|"
+                    + height
+                    + "|"
+                    + hasBlock
+                    + "|"
+                    + blockId
+                    + "|"
+                    + blockMeta
+                    + "|"
+                    + clipSizeX
+                    + "|"
+                    + clipSizeY
+                    + "|"
+                    + clipSizeZ
+                    + "|"
+                    + clipOffsetX
+                    + "|"
+                    + clipOffsetY
+                    + "|"
+                    + clipOffsetZ;
+                cachedGeometryKey = key;
+            }
+            return key;
         }
 
         private static String formatNum(double v) {

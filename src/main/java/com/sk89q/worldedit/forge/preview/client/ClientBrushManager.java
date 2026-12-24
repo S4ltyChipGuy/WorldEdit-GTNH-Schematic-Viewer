@@ -53,21 +53,16 @@ public class ClientBrushManager {
 
     public static final class TargetHit {
 
-        public final int x;
-        public final int y;
-        public final int z;
-
-        TargetHit(int x, int y, int z) {
-            this.x = x;
-            this.y = y;
-            this.z = z;
-        }
+        public int x;
+        public int y;
+        public int z;
     }
 
     private static final Logger logger = Logger.getLogger(ClientBrushManager.class.getCanonicalName());
     private static final ClientBrushManager INSTANCE = new ClientBrushManager();
 
     private final Queue<Runnable> clientTasks = new ConcurrentLinkedQueue<Runnable>();
+    private final TargetHit reusableHit = new TargetHit();
 
     private BrushSnapshot serverSnapshot = BrushSnapshot.EMPTY;
     private BrushVisualStyle visualStyle = styleFromConfig(WorldEditConfig.Cui.defaultBrushVisualStyle);
@@ -213,7 +208,10 @@ public class ClientBrushManager {
                     break;
             }
         }
-        return new TargetHit(tx, ty, tz);
+        reusableHit.x = tx;
+        reusableHit.y = ty;
+        reusableHit.z = tz;
+        return reusableHit;
     }
 
     // ------------------------------------------------------------------ State Getters & Toggles

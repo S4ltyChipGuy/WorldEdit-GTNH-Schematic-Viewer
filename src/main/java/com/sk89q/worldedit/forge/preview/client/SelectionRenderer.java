@@ -74,7 +74,7 @@ public class SelectionRenderer {
         }
 
         int maxSurface = WorldEditConfig.Cui.maxVoxelSurfaceBlocks;
-        if (!snap.equals(lastSnapshot) || maxSurface != lastMaxSurface) {
+        if ((snap != lastSnapshot && !snap.equals(lastSnapshot)) || maxSurface != lastMaxSurface) {
             lastSnapshot = snap;
             lastMaxSurface = maxSurface;
             try {
@@ -224,31 +224,40 @@ public class SelectionRenderer {
 
         int stride = shell.stride;
         Tessellator tess = Tessellator.instance;
+        final int batchSize = 8192;
 
         // List 0: translucent voxel quads (color applied dynamically at draw time)
         GL11.glNewList(displayListBase, GL11.GL_COMPILE);
         tess.startDrawing(GL11.GL_QUADS);
+        int batch = 0;
         for (int i = 0; i < shell.count; i++) {
-            int bx = shell.x[i];
-            int by = shell.y[i];
-            int bz = shell.z[i];
-            byte mask = shell.faceMask[i];
-            emitVoxelFaces(tess, bx, by, bz, stride, mask);
+            emitVoxelFaces(tess, shell.x[i], shell.y[i], shell.z[i], stride, shell.faceMask[i]);
+            if (++batch >= batchSize) {
+                tess.draw();
+                tess.startDrawing(GL11.GL_QUADS);
+                batch = 0;
+            }
         }
-        tess.draw();
+        if (batch > 0) {
+            tess.draw();
+        }
         GL11.glEndList();
 
         // List 1: crisp block-aligned wireframe edges (color applied dynamically at draw time)
         GL11.glNewList(displayListBase + 1, GL11.GL_COMPILE);
         tess.startDrawing(GL11.GL_LINES);
+        batch = 0;
         for (int i = 0; i < shell.count; i++) {
-            int bx = shell.x[i];
-            int by = shell.y[i];
-            int bz = shell.z[i];
-            byte mask = shell.faceMask[i];
-            emitVoxelEdges(tess, bx, by, bz, stride, mask);
+            emitVoxelEdges(tess, shell.x[i], shell.y[i], shell.z[i], stride, shell.faceMask[i]);
+            if (++batch >= batchSize) {
+                tess.draw();
+                tess.startDrawing(GL11.GL_LINES);
+                batch = 0;
+            }
         }
-        tess.draw();
+        if (batch > 0) {
+            tess.draw();
+        }
         GL11.glEndList();
     }
 
@@ -314,42 +323,33 @@ public class SelectionRenderer {
         double y1 = by + s + EPS;
         double z1 = bz + s + EPS;
 
-        if ((mask & VoxelShellBuilder.FACE_NEG_X) != 0) {
+        // Deduplicated 12 cube edges: each edge is emitted at most once if either adjacent face is exposed.
+        if ((mask & (VoxelShellBuilder.FACE_NEG_X | VoxelShellBuilder.FACE_NEG_Y)) != 0)
             line(tess, x0, y0, z0, x0, y0, z1);
-            line(tess, x0, y0, z1, x0, y1, z1);
-            line(tess, x0, y1, z1, x0, y1, z0);
-            line(tess, x0, y1, z0, x0, y0, z0);
-        }
-        if ((mask & VoxelShellBuilder.FACE_POS_X) != 0) {
+        if ((mask & (VoxelShellBuilder.FACE_NEG_X | VoxelShellBuilder.FACE_POS_Y)) != 0)
+            line(tess, x0, y1, z0, x0, y1, z1);
+        if ((mask & (VoxelShellBuilder.FACE_POS_X | VoxelShellBuilder.FACE_NEG_Y)) != 0)
             line(tess, x1, y0, z0, x1, y0, z1);
-            line(tess, x1, y0, z1, x1, y1, z1);
-            line(tess, x1, y1, z1, x1, y1, z0);
-            line(tess, x1, y1, z0, x1, y0, z0);
-        }
-        if ((mask & VoxelShellBuilder.FACE_NEG_Y) != 0) {
-            line(tess, x0, y0, z0, x1, y0, z0);
-            line(tess, x1, y0, z0, x1, y0, z1);
-            line(tess, x1, y0, z1, x0, y0, z1);
-            line(tess, x0, y0, z1, x0, y0, z0);
-        }
-        if ((mask & VoxelShellBuilder.FACE_POS_Y) != 0) {
-            line(tess, x0, y1, z0, x1, y1, z0);
+        if ((mask & (VoxelShellBuilder.FACE_POS_X | VoxelShellBuilder.FACE_POS_Y)) != 0)
             line(tess, x1, y1, z0, x1, y1, z1);
-            line(tess, x1, y1, z1, x0, y1, z1);
-            line(tess, x0, y1, z1, x0, y1, z0);
-        }
-        if ((mask & VoxelShellBuilder.FACE_NEG_Z) != 0) {
+
+        if ((mask & (VoxelShellBuilder.FACE_NEG_Y | VoxelShellBuilder.FACE_NEG_Z)) != 0)
             line(tess, x0, y0, z0, x1, y0, z0);
-            line(tess, x1, y0, z0, x1, y1, z0);
-            line(tess, x1, y1, z0, x0, y1, z0);
-            line(tess, x0, y1, z0, x0, y0, z0);
-        }
-        if ((mask & VoxelShellBuilder.FACE_POS_Z) != 0) {
+        if ((mask & (VoxelShellBuilder.FACE_NEG_Y | VoxelShellBuilder.FACE_POS_Z)) != 0)
             line(tess, x0, y0, z1, x1, y0, z1);
+        if ((mask & (VoxelShellBuilder.FACE_POS_Y | VoxelShellBuilder.FACE_NEG_Z)) != 0)
+            line(tess, x0, y1, z0, x1, y1, z0);
+        if ((mask & (VoxelShellBuilder.FACE_POS_Y | VoxelShellBuilder.FACE_POS_Z)) != 0)
+            line(tess, x0, y1, z1, x1, y1, z1);
+
+        if ((mask & (VoxelShellBuilder.FACE_NEG_X | VoxelShellBuilder.FACE_NEG_Z)) != 0)
+            line(tess, x0, y0, z0, x0, y1, z0);
+        if ((mask & (VoxelShellBuilder.FACE_NEG_X | VoxelShellBuilder.FACE_POS_Z)) != 0)
+            line(tess, x0, y0, z1, x0, y1, z1);
+        if ((mask & (VoxelShellBuilder.FACE_POS_X | VoxelShellBuilder.FACE_NEG_Z)) != 0)
+            line(tess, x1, y0, z0, x1, y1, z0);
+        if ((mask & (VoxelShellBuilder.FACE_POS_X | VoxelShellBuilder.FACE_POS_Z)) != 0)
             line(tess, x1, y0, z1, x1, y1, z1);
-            line(tess, x1, y1, z1, x0, y1, z1);
-            line(tess, x0, y1, z1, x0, y0, z1);
-        }
     }
 
     private static void renderMarkers(SelectionSnapshot snap, ClientSelectionManager manager, boolean live) {

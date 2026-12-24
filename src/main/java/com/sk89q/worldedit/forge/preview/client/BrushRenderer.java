@@ -58,8 +58,17 @@ public class BrushRenderer {
 
     private static final Logger logger = Logger.getLogger(BrushRenderer.class.getCanonicalName());
     private static final double EPS = 0.005D;
+    private static final int TESS_BATCH_SIZE = 8192;
     private static final RenderItem ITEM_RENDERER = new RenderItem();
+    private static final float[] COLOR_SMOOTH = { 0.30F, 0.72F, 1.00F };
+    private static final float[] COLOR_GRAVITY = { 1.00F, 0.76F, 0.18F };
+    private static final float[] COLOR_EXTINGUISH = { 1.00F, 0.42F, 0.16F };
+    private static final float[] COLOR_BUTCHER = { 1.00F, 0.25F, 0.28F };
+    private static final float[] COLOR_CLIPBOARD = { 0.22F, 0.92F, 0.95F };
+    private static final float[] COLOR_HOLLOW = { 0.68F, 0.48F, 1.00F };
+    private static final float[] COLOR_DEFAULT = { 0.24F, 0.92F, 0.62F };
 
+    private BrushSnapshot.Entry lastEntry;
     private String lastCacheKey;
     private int lastMaxSurface = -1;
     private VoxelShell cachedShell = VoxelShell.EMPTY;
@@ -67,6 +76,9 @@ public class BrushRenderer {
     private int displayListBase = -1;
     private boolean hasLists = false;
     private TargetHit lastTarget;
+    private int cachedIconBlockId = -1;
+    private int cachedIconBlockMeta = -1;
+    private ItemStack cachedIconStack;
 
     @SubscribeEvent
     public void onRenderWorldLast(RenderWorldLastEvent event) {
@@ -75,6 +87,7 @@ public class BrushRenderer {
 
         if (mc.theWorld == null || mc.renderViewEntity == null) {
             disposeLists();
+            lastEntry = null;
             lastCacheKey = null;
             lastTarget = null;
             cachedShell = VoxelShell.EMPTY;
@@ -84,6 +97,7 @@ public class BrushRenderer {
         BrushSnapshot.Entry entry = manager.getHeldBrush(mc);
         if (entry == null) {
             disposeLists();
+            lastEntry = null;
             lastCacheKey = null;
             lastTarget = null;
             cachedShell = VoxelShell.EMPTY;
@@ -98,18 +112,21 @@ public class BrushRenderer {
         }
 
         int maxSurface = WorldEditConfig.Cui.maxVoxelSurfaceBlocks;
-        String cacheKey = entry.getGeometryCacheKey();
-        if (!cacheKey.equals(lastCacheKey) || maxSurface != lastMaxSurface) {
-            lastCacheKey = cacheKey;
-            lastMaxSurface = maxSurface;
-            try {
-                SelectionSnapshot rel = entry.toRelativeSelectionSnapshot();
-                cachedShell = rel.isDefined() ? VoxelShellBuilder.build(rel, maxSurface) : VoxelShell.EMPTY;
-                compileLists(entry, cachedShell);
-            } catch (Throwable t) {
-                logger.log(Level.WARNING, "Failed to rebuild brush voxel preview", t);
-                disposeLists();
-                cachedShell = VoxelShell.EMPTY;
+        if (entry != lastEntry || maxSurface != lastMaxSurface) {
+            String cacheKey = entry.getGeometryCacheKey();
+            lastEntry = entry;
+            if (!cacheKey.equals(lastCacheKey) || maxSurface != lastMaxSurface) {
+                lastCacheKey = cacheKey;
+                lastMaxSurface = maxSurface;
+                try {
+                    SelectionSnapshot rel = entry.toRelativeSelectionSnapshot();
+                    cachedShell = rel.isDefined() ? VoxelShellBuilder.build(rel, maxSurface) : VoxelShell.EMPTY;
+                    compileLists(entry, cachedShell);
+                } catch (Throwable t) {
+                    logger.log(Level.WARNING, "Failed to rebuild brush voxel preview", t);
+                    disposeLists();
+                    cachedShell = VoxelShell.EMPTY;
+                }
             }
         }
 
@@ -308,20 +325,26 @@ public class BrushRenderer {
         font.drawStringWithShadow(line2, textLeft, topY + 13, 0xDDDDDD);
     }
 
-    private static void drawBlockIcon(Minecraft mc, int blockId, int meta, int x, int y) {
+    private void drawBlockIcon(Minecraft mc, int blockId, int meta, int x, int y) {
         try {
-            Block block = Block.getBlockById(blockId);
-            Item item = block != null ? Item.getItemFromBlock(block) : null;
-            if (item == null) {
+            int safeMeta = Math.max(0, meta);
+            if (blockId != cachedIconBlockId || safeMeta != cachedIconBlockMeta) {
+                cachedIconBlockId = blockId;
+                cachedIconBlockMeta = safeMeta;
+                Block block = Block.getBlockById(blockId);
+                Item item = block != null ? Item.getItemFromBlock(block) : null;
+                cachedIconStack = item != null ? new ItemStack(item, 1, safeMeta) : null;
+            }
+            if (cachedIconStack == null) {
                 return;
             }
-            ItemStack stack = new ItemStack(item, 1, Math.max(0, meta));
             GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_LIGHTING_BIT);
             try {
                 RenderHelper.enableGUIStandardItemLighting();
                 GL11.glEnable(GL11.GL_DEPTH_TEST);
                 GL11.glEnable(GL11.GL_BLEND);
-                ITEM_RENDERER.renderItemAndEffectIntoGUI(mc.fontRenderer, mc.getTextureManager(), stack, x, y);
+                ITEM_RENDERER
+                    .renderItemAndEffectIntoGUI(mc.fontRenderer, mc.getTextureManager(), cachedIconStack, x, y);
             } finally {
                 RenderHelper.disableStandardItemLighting();
                 GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
@@ -333,20 +356,17 @@ public class BrushRenderer {
     private static float[] colorFor(BrushSnapshot.Entry entry) {
         switch (entry.getBrushKind()) {
             case BrushSnapshot.KIND_SMOOTH:
-                return new float[] { 0.30F, 0.72F, 1.00F };
+                return COLOR_SMOOTH;
             case BrushSnapshot.KIND_GRAVITY:
-                return new float[] { 1.00F, 0.76F, 0.18F };
+                return COLOR_GRAVITY;
             case BrushSnapshot.KIND_EXTINGUISH:
-                return new float[] { 1.00F, 0.42F, 0.16F };
+                return COLOR_EXTINGUISH;
             case BrushSnapshot.KIND_BUTCHER:
-                return new float[] { 1.00F, 0.25F, 0.28F };
+                return COLOR_BUTCHER;
             case BrushSnapshot.KIND_CLIPBOARD:
-                return new float[] { 0.22F, 0.92F, 0.95F };
+                return COLOR_CLIPBOARD;
             default:
-                if (entry.isHollow()) {
-                    return new float[] { 0.68F, 0.48F, 1.00F };
-                }
-                return new float[] { 0.24F, 0.92F, 0.62F };
+                return entry.isHollow() ? COLOR_HOLLOW : COLOR_DEFAULT;
         }
     }
 
@@ -390,6 +410,7 @@ public class BrushRenderer {
 
                         GL11.glNewList(displayListBase, GL11.GL_COMPILE);
                         tess.startDrawing(GL11.GL_QUADS);
+                        int batch = 0;
                         for (int i = 0; i < shell.count; i++) {
                             emitTexturedFaces(
                                 tess,
@@ -402,8 +423,15 @@ public class BrushRenderer {
                                 tr,
                                 tg,
                                 tb);
+                            if (++batch >= TESS_BATCH_SIZE) {
+                                tess.draw();
+                                tess.startDrawing(GL11.GL_QUADS);
+                                batch = 0;
+                            }
                         }
-                        tess.draw();
+                        if (batch > 0) {
+                            tess.draw();
+                        }
                         GL11.glEndList();
                         cachedHasTextureList = true;
                     }
@@ -417,19 +445,35 @@ public class BrushRenderer {
         // List 1: untextured voxel quads (fallback / non-block brushes)
         GL11.glNewList(displayListBase + 1, GL11.GL_COMPILE);
         tess.startDrawing(GL11.GL_QUADS);
+        int batch = 0;
         for (int i = 0; i < shell.count; i++) {
             emitSolidFaces(tess, shell.x[i], shell.y[i], shell.z[i], stride, shell.faceMask[i]);
+            if (++batch >= TESS_BATCH_SIZE) {
+                tess.draw();
+                tess.startDrawing(GL11.GL_QUADS);
+                batch = 0;
+            }
         }
-        tess.draw();
+        if (batch > 0) {
+            tess.draw();
+        }
         GL11.glEndList();
 
         // List 2: crisp block-aligned wireframe edges
         GL11.glNewList(displayListBase + 2, GL11.GL_COMPILE);
         tess.startDrawing(GL11.GL_LINES);
+        batch = 0;
         for (int i = 0; i < shell.count; i++) {
             emitVoxelEdges(tess, shell.x[i], shell.y[i], shell.z[i], stride, shell.faceMask[i]);
+            if (++batch >= TESS_BATCH_SIZE) {
+                tess.draw();
+                tess.startDrawing(GL11.GL_LINES);
+                batch = 0;
+            }
         }
-        tess.draw();
+        if (batch > 0) {
+            tess.draw();
+        }
         GL11.glEndList();
     }
 
@@ -555,24 +599,38 @@ public class BrushRenderer {
         double y1 = by + s + EPS;
         double z1 = bz + s + EPS;
 
-        if ((mask & VoxelShellBuilder.FACE_NEG_X) != 0) {
-            quadLines(t, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0);
-        }
-        if ((mask & VoxelShellBuilder.FACE_POS_X) != 0) {
-            quadLines(t, x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0);
-        }
-        if ((mask & VoxelShellBuilder.FACE_NEG_Y) != 0) {
-            quadLines(t, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);
-        }
-        if ((mask & VoxelShellBuilder.FACE_POS_Y) != 0) {
-            quadLines(t, x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1);
-        }
-        if ((mask & VoxelShellBuilder.FACE_NEG_Z) != 0) {
-            quadLines(t, x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0);
-        }
-        if ((mask & VoxelShellBuilder.FACE_POS_Z) != 0) {
-            quadLines(t, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1);
-        }
+        // Deduplicated 12 cube edges: each edge is emitted at most once if either adjacent face is exposed.
+        if ((mask & (VoxelShellBuilder.FACE_NEG_X | VoxelShellBuilder.FACE_NEG_Y)) != 0)
+            line(t, x0, y0, z0, x0, y0, z1);
+        if ((mask & (VoxelShellBuilder.FACE_NEG_X | VoxelShellBuilder.FACE_POS_Y)) != 0)
+            line(t, x0, y1, z0, x0, y1, z1);
+        if ((mask & (VoxelShellBuilder.FACE_POS_X | VoxelShellBuilder.FACE_NEG_Y)) != 0)
+            line(t, x1, y0, z0, x1, y0, z1);
+        if ((mask & (VoxelShellBuilder.FACE_POS_X | VoxelShellBuilder.FACE_POS_Y)) != 0)
+            line(t, x1, y1, z0, x1, y1, z1);
+
+        if ((mask & (VoxelShellBuilder.FACE_NEG_Y | VoxelShellBuilder.FACE_NEG_Z)) != 0)
+            line(t, x0, y0, z0, x1, y0, z0);
+        if ((mask & (VoxelShellBuilder.FACE_NEG_Y | VoxelShellBuilder.FACE_POS_Z)) != 0)
+            line(t, x0, y0, z1, x1, y0, z1);
+        if ((mask & (VoxelShellBuilder.FACE_POS_Y | VoxelShellBuilder.FACE_NEG_Z)) != 0)
+            line(t, x0, y1, z0, x1, y1, z0);
+        if ((mask & (VoxelShellBuilder.FACE_POS_Y | VoxelShellBuilder.FACE_POS_Z)) != 0)
+            line(t, x0, y1, z1, x1, y1, z1);
+
+        if ((mask & (VoxelShellBuilder.FACE_NEG_X | VoxelShellBuilder.FACE_NEG_Z)) != 0)
+            line(t, x0, y0, z0, x0, y1, z0);
+        if ((mask & (VoxelShellBuilder.FACE_NEG_X | VoxelShellBuilder.FACE_POS_Z)) != 0)
+            line(t, x0, y0, z1, x0, y1, z1);
+        if ((mask & (VoxelShellBuilder.FACE_POS_X | VoxelShellBuilder.FACE_NEG_Z)) != 0)
+            line(t, x1, y0, z0, x1, y1, z0);
+        if ((mask & (VoxelShellBuilder.FACE_POS_X | VoxelShellBuilder.FACE_POS_Z)) != 0)
+            line(t, x1, y0, z1, x1, y1, z1);
+    }
+
+    private static void line(Tessellator t, double x0, double y0, double z0, double x1, double y1, double z1) {
+        t.addVertex(x0, y0, z0);
+        t.addVertex(x1, y1, z1);
     }
 
     private static void emitBoxLines(Tessellator t, int bx, int by, int bz, int s) {

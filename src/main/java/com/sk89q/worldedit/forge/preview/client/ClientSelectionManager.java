@@ -78,6 +78,11 @@ public class ClientSelectionManager {
     private int lastCursorY;
     private int lastCursorZ;
     private boolean hasCursorTarget;
+    private SelectionSnapshot cachedLiveBaseSnapshot;
+    private int cachedLiveX;
+    private int cachedLiveY;
+    private int cachedLiveZ;
+    private SelectionSnapshot cachedLiveResult;
 
     private ClientSelectionManager() {
         this.externalCuiPresent = detectExternalCui();
@@ -111,6 +116,11 @@ public class ClientSelectionManager {
         }
     }
 
+    private void clearLiveCache() {
+        cachedLiveBaseSnapshot = null;
+        cachedLiveResult = null;
+    }
+
     // ------------------------------------------------------------------ Forge Events
 
     @SubscribeEvent
@@ -133,6 +143,7 @@ public class ClientSelectionManager {
         clientTasks.clear();
         serverSnapshot = null;
         hasCursorTarget = false;
+        clearLiveCache();
         userToggledCui = false;
         refreshConfigDefaults();
     }
@@ -140,7 +151,10 @@ public class ClientSelectionManager {
     // ------------------------------------------------------------------ S2C Handler
 
     public void handleSelectionSync(final PacketSelectionSync packet) {
-        clientTasks.offer(() -> { serverSnapshot = packet.getSnapshot(); });
+        clientTasks.offer(() -> {
+            serverSnapshot = packet.getSnapshot();
+            clearLiveCache();
+        });
     }
 
     // ------------------------------------------------------------------ Wand & Cursor Helpers
@@ -201,15 +215,23 @@ public class ClientSelectionManager {
             hasCursorTarget = false;
             return serverSnapshot;
         }
-        int[] target = computeSmartCursorTarget(mc, partialTicks);
-        lastCursorX = target[0];
-        lastCursorY = target[1];
-        lastCursorZ = target[2];
+        computeSmartCursorTarget(mc, partialTicks);
         hasCursorTarget = true;
-        return serverSnapshot.withLiveCursor(target[0], target[1], target[2]);
+        if (cachedLiveResult != null && cachedLiveBaseSnapshot == serverSnapshot
+            && cachedLiveX == lastCursorX
+            && cachedLiveY == lastCursorY
+            && cachedLiveZ == lastCursorZ) {
+            return cachedLiveResult;
+        }
+        cachedLiveBaseSnapshot = serverSnapshot;
+        cachedLiveX = lastCursorX;
+        cachedLiveY = lastCursorY;
+        cachedLiveZ = lastCursorZ;
+        cachedLiveResult = serverSnapshot.withLiveCursor(lastCursorX, lastCursorY, lastCursorZ);
+        return cachedLiveResult;
     }
 
-    private static int[] computeSmartCursorTarget(Minecraft mc, float partialTicks) {
+    private void computeSmartCursorTarget(Minecraft mc, float partialTicks) {
         EntityPlayer player = mc.thePlayer;
         double posX = player.lastTickPosX + (player.posX - player.lastTickPosX) * partialTicks;
         double posZ = player.lastTickPosZ + (player.posZ - player.lastTickPosZ) * partialTicks;
@@ -224,10 +246,14 @@ public class ClientSelectionManager {
             posZ + look.zCoord * CURSOR_RAY_DISTANCE);
         MovingObjectPosition hit = mc.theWorld.rayTraceBlocks(start, end, false);
         if (hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK) {
-            return new int[] { hit.blockX, hit.blockY, hit.blockZ };
+            lastCursorX = hit.blockX;
+            lastCursorY = hit.blockY;
+            lastCursorZ = hit.blockZ;
+        } else {
+            lastCursorX = MathHelper.floor_double(posX);
+            lastCursorY = MathHelper.floor_double(feetY);
+            lastCursorZ = MathHelper.floor_double(posZ);
         }
-        return new int[] { MathHelper.floor_double(posX), MathHelper.floor_double(feetY),
-            MathHelper.floor_double(posZ) };
     }
 
     // ------------------------------------------------------------------ State Getters & Toggles

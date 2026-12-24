@@ -187,24 +187,29 @@ public final class VoxelShellBuilder {
     private static VoxelShell buildCuboidStrided(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, int stride,
         long exactShell, int maxSurfaceBlocks) {
         Builder out = new Builder(Math.min(maxSurfaceBlocks, 4096), maxSurfaceBlocks);
+        int lastZ = minZ + ((maxZ - minZ) / stride) * stride;
         for (int x = minX; x <= maxX; x += stride) {
             boolean isMinX = x == minX;
             boolean isMaxX = x + stride > maxX;
             for (int y = minY; y <= maxY; y += stride) {
                 boolean isMinY = y == minY;
                 boolean isMaxY = y + stride > maxY;
-                for (int z = minZ; z <= maxZ; z += stride) {
-                    boolean isMinZ = z == minZ;
-                    boolean isMaxZ = z + stride > maxZ;
-                    byte mask = 0;
-                    if (isMinX) mask |= FACE_NEG_X;
-                    if (isMaxX) mask |= FACE_POS_X;
-                    if (isMinY) mask |= FACE_NEG_Y;
-                    if (isMaxY) mask |= FACE_POS_Y;
-                    if (isMinZ) mask |= FACE_NEG_Z;
-                    if (isMaxZ) mask |= FACE_POS_Z;
-                    if (mask != 0) {
+                byte mxy = 0;
+                if (isMinX) mxy |= FACE_NEG_X;
+                if (isMaxX) mxy |= FACE_POS_X;
+                if (isMinY) mxy |= FACE_NEG_Y;
+                if (isMaxY) mxy |= FACE_POS_Y;
+                if (mxy != 0) {
+                    for (int z = minZ; z <= lastZ; z += stride) {
+                        byte mask = mxy;
+                        if (z == minZ) mask |= FACE_NEG_Z;
+                        if (z == lastZ) mask |= FACE_POS_Z;
                         out.add(x, y, z, mask);
+                    }
+                } else {
+                    out.add(x, y, minZ, minZ == lastZ ? (byte) (FACE_NEG_Z | FACE_POS_Z) : FACE_NEG_Z);
+                    if (lastZ > minZ) {
+                        out.add(x, y, lastZ, FACE_POS_Z);
                     }
                 }
             }
