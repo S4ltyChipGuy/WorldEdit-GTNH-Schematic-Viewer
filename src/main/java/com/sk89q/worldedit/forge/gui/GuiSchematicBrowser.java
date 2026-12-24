@@ -46,6 +46,7 @@ public class GuiSchematicBrowser extends GuiScreen {
     private static final int BTN_COPY_SEL = 5;
     private static final int BTN_TAB_SCHEMATIC = 6;
     private static final int BTN_TAB_SHAPES = 7;
+    private static final int BTN_TAB_BRUSH = 8;
 
     private GuiTextField searchField;
     private GuiButton loadButton;
@@ -81,7 +82,7 @@ public class GuiSchematicBrowser extends GuiScreen {
         panelLeft = (this.width - panelWidth) / 2;
         panelTop = (this.height - panelHeight) / 2;
 
-        int tabW = (panelWidth - 20) / 2;
+        int tabW = (panelWidth - 24) / 3;
         GuiButton tabSchem = new GuiButton(
             BTN_TAB_SCHEMATIC,
             panelLeft + 8,
@@ -91,8 +92,8 @@ public class GuiSchematicBrowser extends GuiScreen {
             "\u00a7bSchematic");
         tabSchem.enabled = false;
         this.buttonList.add(tabSchem);
-        this.buttonList
-            .add(new GuiButton(BTN_TAB_SHAPES, panelLeft + 12 + tabW, panelTop + 5, tabW, 16, "Shapes / Wand"));
+        this.buttonList.add(new GuiButton(BTN_TAB_SHAPES, panelLeft + 12 + tabW, panelTop + 5, tabW, 16, "Shapes"));
+        this.buttonList.add(new GuiButton(BTN_TAB_BRUSH, panelLeft + 16 + tabW * 2, panelTop + 5, tabW, 16, "Brush"));
 
         listLeft = panelLeft + 8;
         listTop = panelTop + 62;
@@ -233,6 +234,9 @@ public class GuiSchematicBrowser extends GuiScreen {
                 break;
             case BTN_TAB_SHAPES:
                 manager.openGui(PreviewSyncHandler.GUI_SHAPES);
+                return;
+            case BTN_TAB_BRUSH:
+                manager.openGui(PreviewSyncHandler.GUI_BRUSH);
                 return;
             case BTN_LOAD:
                 loadSelected();

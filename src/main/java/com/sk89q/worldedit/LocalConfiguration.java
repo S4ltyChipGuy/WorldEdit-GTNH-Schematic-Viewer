@@ -87,6 +87,9 @@ public abstract class LocalConfiguration {
     public boolean liveCursorPreview = true;
     public int defaultCuiVisualStyle = 2;
     public int maxVoxelSurfaceBlocks = 65536;
+    public boolean enableBrushPreview = true;
+    public int defaultBrushVisualStyle = 2;
+    public int brushGhostOpacity = 55;
 
     /**
      * Load the configuration.

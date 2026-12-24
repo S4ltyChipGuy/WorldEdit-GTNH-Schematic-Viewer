@@ -498,10 +498,17 @@ public class ClientPreviewManager {
             guiId = GuiHandler.SCHEMATIC_CONTROL_ID;
         } else if (guiMode == PreviewSyncHandler.GUI_SHAPES) {
             guiId = GuiHandler.SHAPE_SELECTION_ID;
+        } else if (guiMode == PreviewSyncHandler.GUI_BRUSH) {
+            guiId = GuiHandler.BRUSH_CONTROL_ID;
         } else {
-            guiId = (hasActivePreview() || isLoading()) ? GuiHandler.SCHEMATIC_CONTROL_ID
-                : (ClientSelectionManager.getInstance()
-                    .shouldDefaultToShapesTab(mc) ? GuiHandler.SHAPE_SELECTION_ID : GuiHandler.SCHEMATIC_BROWSER_ID);
+            guiId = (hasActivePreview()
+                || isLoading()) ? GuiHandler.SCHEMATIC_CONTROL_ID
+                    : (ClientBrushManager.getInstance()
+                        .shouldDefaultToBrushTab(mc)
+                            ? GuiHandler.BRUSH_CONTROL_ID
+                            : (ClientSelectionManager.getInstance()
+                                .shouldDefaultToShapesTab(mc) ? GuiHandler.SHAPE_SELECTION_ID
+                                    : GuiHandler.SCHEMATIC_BROWSER_ID));
         }
         mc.thePlayer.openGui(ForgeWorldEdit.inst, guiId, mc.theWorld, 0, 0, 0);
     }
@@ -512,6 +519,11 @@ public class ClientPreviewManager {
             return;
         }
         Minecraft mc = Minecraft.getMinecraft();
+        if (ClientBrushManager.getInstance()
+            .shouldDefaultToBrushTab(mc)) {
+            openGui(PreviewSyncHandler.GUI_BRUSH);
+            return;
+        }
         if (ClientSelectionManager.getInstance()
             .shouldDefaultToShapesTab(mc)) {
             openGui(PreviewSyncHandler.GUI_SHAPES);

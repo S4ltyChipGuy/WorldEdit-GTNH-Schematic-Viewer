@@ -19,6 +19,7 @@ package com.sk89q.worldedit;
 import static com.google.common.base.Preconditions.checkNotNull;
 
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.Map;
@@ -756,6 +757,13 @@ public class LocalSession {
         }
 
         this.tools.put(item, tool);
+    }
+
+    /**
+     * Get an unmodifiable view of all items currently bound to tools or brushes.
+     */
+    public Map<Integer, Tool> getBoundTools() {
+        return Collections.unmodifiableMap(tools);
     }
 
     /**

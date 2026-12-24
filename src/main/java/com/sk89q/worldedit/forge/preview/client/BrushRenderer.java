@@ -1,0 +1,611 @@
+/*
+ * WorldEdit, a Minecraft world manipulation toolkit
+ * Copyright (C) sk89q <http://www.sk89q.com>
+ * Copyright (C) WorldEdit team and contributors
+ * This program is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU Lesser General Public License as published by the
+ * Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License
+ * for more details.
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+package com.sk89q.worldedit.forge.preview.client;
+
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import net.minecraft.block.Block;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.FontRenderer;
+import net.minecraft.client.gui.Gui;
+import net.minecraft.client.renderer.GLAllocation;
+import net.minecraft.client.renderer.RenderHelper;
+import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.entity.RenderItem;
+import net.minecraft.client.renderer.texture.TextureMap;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.IIcon;
+import net.minecraftforge.client.event.RenderGameOverlayEvent;
+import net.minecraftforge.client.event.RenderWorldLastEvent;
+
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL14;
+import org.lwjgl.opengl.GLContext;
+
+import com.sk89q.worldedit.forge.KeyHandler;
+import com.sk89q.worldedit.forge.WorldEditConfig;
+import com.sk89q.worldedit.forge.preview.BrushSnapshot;
+import com.sk89q.worldedit.forge.preview.SelectionSnapshot;
+import com.sk89q.worldedit.forge.preview.VoxelShellBuilder;
+import com.sk89q.worldedit.forge.preview.VoxelShellBuilder.VoxelShell;
+import com.sk89q.worldedit.forge.preview.client.ClientBrushManager.BrushVisualStyle;
+import com.sk89q.worldedit.forge.preview.client.ClientBrushManager.TargetHit;
+
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+
+/**
+ * Renders the automatic live blocky-voxel and translucent textured ghost-block preview for bound WorldEdit brushes
+ * and long-range build tools, plus a compact HUD badge with the real 2D block icon and parameters.
+ */
+public class BrushRenderer {
+
+    private static final Logger logger = Logger.getLogger(BrushRenderer.class.getCanonicalName());
+    private static final double EPS = 0.005D;
+    private static final RenderItem ITEM_RENDERER = new RenderItem();
+
+    private String lastCacheKey;
+    private int lastMaxSurface = -1;
+    private VoxelShell cachedShell = VoxelShell.EMPTY;
+    private boolean cachedHasTextureList = false;
+    private int displayListBase = -1;
+    private boolean hasLists = false;
+    private TargetHit lastTarget;
+
+    @SubscribeEvent
+    public void onRenderWorldLast(RenderWorldLastEvent event) {
+        Minecraft mc = Minecraft.getMinecraft();
+        ClientBrushManager manager = ClientBrushManager.getInstance();
+
+        if (mc.theWorld == null || mc.renderViewEntity == null) {
+            disposeLists();
+            lastCacheKey = null;
+            lastTarget = null;
+            cachedShell = VoxelShell.EMPTY;
+            return;
+        }
+
+        BrushSnapshot.Entry entry = manager.getHeldBrush(mc);
+        if (entry == null) {
+            disposeLists();
+            lastCacheKey = null;
+            lastTarget = null;
+            cachedShell = VoxelShell.EMPTY;
+            return;
+        }
+
+        TargetHit target = manager.traceBrushTarget(mc, entry, event.partialTicks);
+        lastTarget = target;
+
+        if (!manager.isBrushPreviewEnabled() || target == null) {
+            return;
+        }
+
+        int maxSurface = WorldEditConfig.Cui.maxVoxelSurfaceBlocks;
+        String cacheKey = entry.getGeometryCacheKey();
+        if (!cacheKey.equals(lastCacheKey) || maxSurface != lastMaxSurface) {
+            lastCacheKey = cacheKey;
+            lastMaxSurface = maxSurface;
+            try {
+                SelectionSnapshot rel = entry.toRelativeSelectionSnapshot();
+                cachedShell = rel.isDefined() ? VoxelShellBuilder.build(rel, maxSurface) : VoxelShell.EMPTY;
+                compileLists(entry, cachedShell);
+            } catch (Throwable t) {
+                logger.log(Level.WARNING, "Failed to rebuild brush voxel preview", t);
+                disposeLists();
+                cachedShell = VoxelShell.EMPTY;
+            }
+        }
+
+        if (!hasLists || cachedShell.count <= 0) {
+            return;
+        }
+
+        EntityLivingBase view = mc.renderViewEntity;
+        double camX = view.lastTickPosX + (view.posX - view.lastTickPosX) * event.partialTicks;
+        double camY = view.lastTickPosY + (view.posY - view.lastTickPosY) * event.partialTicks;
+        double camZ = view.lastTickPosZ + (view.posZ - view.lastTickPosZ) * event.partialTicks;
+
+        BrushVisualStyle style = manager.getVisualStyle();
+        float[] rgb = colorFor(entry);
+        float r = rgb[0];
+        float g = rgb[1];
+        float b = rgb[2];
+
+        GL11.glPushMatrix();
+        GL11.glPushAttrib(
+            GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT
+                | GL11.GL_DEPTH_BUFFER_BIT
+                | GL11.GL_LINE_BIT
+                | GL11.GL_POLYGON_BIT);
+        try {
+            GL11.glTranslated(target.x - camX, target.y - camY, target.z - camZ);
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glDisable(GL11.GL_CULL_FACE);
+
+            // 1) Translucent ghost block texture OR color-coded voxel tint
+            if (style == BrushVisualStyle.GHOST || style == BrushVisualStyle.GHOST_GRID) {
+                if (cachedHasTextureList) {
+                    mc.getTextureManager()
+                        .bindTexture(TextureMap.locationBlocksTexture);
+                    GL11.glEnable(GL11.GL_TEXTURE_2D);
+                    GL11.glEnable(GL11.GL_ALPHA_TEST);
+                    GL11.glAlphaFunc(GL11.GL_GREATER, 0.1F);
+                    GL11.glEnable(GL11.GL_DEPTH_TEST);
+                    GL11.glDepthFunc(GL11.GL_LEQUAL);
+                    GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
+                    GL11.glPolygonOffset(-1.0F, -1.0F);
+
+                    float opacity = manager.getGhostOpacity();
+                    if (GLContext.getCapabilities().OpenGL14) {
+                        // Depth pre-pass prevents overlapping internal ghost faces from compounding alpha.
+                        GL11.glDisable(GL11.GL_BLEND);
+                        GL11.glColorMask(false, false, false, false);
+                        GL11.glDepthMask(true);
+                        GL11.glCallList(displayListBase);
+
+                        GL11.glColorMask(true, true, true, true);
+                        GL11.glDepthMask(false);
+                        GL11.glEnable(GL11.GL_BLEND);
+                        GL14.glBlendColor(1.0F, 1.0F, 1.0F, opacity);
+                        GL11.glBlendFunc(GL11.GL_CONSTANT_ALPHA, GL11.GL_ONE_MINUS_CONSTANT_ALPHA);
+                        GL11.glCallList(displayListBase);
+                    } else {
+                        GL11.glDepthMask(false);
+                        GL11.glEnable(GL11.GL_BLEND);
+                        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+                        GL11.glColor4f(1.0F, 1.0F, 1.0F, opacity);
+                        GL11.glCallList(displayListBase);
+                    }
+                    GL11.glPolygonOffset(0.0F, 0.0F);
+                    GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
+                } else {
+                    GL11.glDisable(GL11.GL_TEXTURE_2D);
+                    GL11.glEnable(GL11.GL_BLEND);
+                    GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+                    GL11.glDepthMask(false);
+                    GL11.glEnable(GL11.GL_DEPTH_TEST);
+                    GL11.glDepthFunc(GL11.GL_LEQUAL);
+                    GL11.glColor4f(r, g, b, entry.isHollow() ? 0.24F : 0.18F);
+                    GL11.glCallList(displayListBase + 1);
+                }
+            }
+
+            // 2) Crisp block-aligned wireframe grid + subtle X-Ray + aimed center box
+            if (style == BrushVisualStyle.GRID || style == BrushVisualStyle.GHOST_GRID) {
+                GL11.glDisable(GL11.GL_TEXTURE_2D);
+                GL11.glEnable(GL11.GL_BLEND);
+                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+                GL11.glDepthMask(false);
+
+                GL11.glEnable(GL11.GL_DEPTH_TEST);
+                GL11.glDepthFunc(GL11.GL_LEQUAL);
+                GL11.glLineWidth(2.0F);
+                GL11.glColor4f(r, g, b, 0.85F);
+                GL11.glCallList(displayListBase + 2);
+
+                GL11.glDisable(GL11.GL_DEPTH_TEST);
+                GL11.glLineWidth(1.0F);
+                GL11.glColor4f(r, g, b, 0.22F);
+                GL11.glCallList(displayListBase + 2);
+
+                // Gold highlight around the aimed center block (0, 0, 0)
+                GL11.glLineWidth(2.2F);
+                GL11.glColor4f(1.0F, 0.85F, 0.18F, 0.90F);
+                emitBoxLines(Tessellator.instance, 0, 0, 0, 1);
+            }
+        } finally {
+            GL11.glPolygonOffset(0.0F, 0.0F);
+            GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
+            GL11.glColorMask(true, true, true, true);
+            GL11.glLineWidth(1.0F);
+            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+            GL11.glDepthMask(true);
+            GL11.glDepthFunc(GL11.GL_LEQUAL);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glEnable(GL11.GL_CULL_FACE);
+            GL11.glPopAttrib();
+            GL11.glPopMatrix();
+        }
+    }
+
+    @SubscribeEvent
+    public void onRenderGameOverlay(RenderGameOverlayEvent.Post event) {
+        if (event.type != RenderGameOverlayEvent.ElementType.TEXT) {
+            return;
+        }
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.currentScreen != null || mc.thePlayer == null || mc.theWorld == null) {
+            return;
+        }
+        ClientBrushManager manager = ClientBrushManager.getInstance();
+        BrushSnapshot.Entry entry = manager.getHeldBrush(mc);
+        if (entry == null) {
+            return;
+        }
+
+        int topY = 4;
+        ClientPreviewManager previewManager = ClientPreviewManager.getInstance();
+        boolean previewHudShown = (previewManager.getActiveSnapshot() != null && previewManager.getActiveSnapshot()
+            .getDimensionId() == mc.theWorld.provider.dimensionId) || previewManager.isLoading();
+        if (previewHudShown) {
+            topY += 28;
+        }
+        ClientSelectionManager selManager = ClientSelectionManager.getInstance();
+        SelectionSnapshot selSnap = selManager.getServerSnapshot();
+        boolean selectionHudShown = selManager.isNativeCuiEnabled() && selSnap != null
+            && (selSnap.hasPrimary() || selSnap.isDefined())
+            && selSnap.getDimensionId() == mc.theWorld.provider.dimensionId;
+        if (selectionHudShown) {
+            topY += 28;
+        }
+
+        FontRenderer font = mc.fontRenderer;
+        boolean hasIcon = entry.hasBlock() && entry.getBlockId() > 0;
+        int textLeft = hasIcon ? 27 : 9;
+
+        String targetSuffix;
+        if (!manager.isBrushPreviewEnabled()) {
+            targetSuffix = " \u00a7c[HIDDEN]";
+        } else if (lastTarget != null) {
+            targetSuffix = " \u00a77@" + lastTarget.x + "," + lastTarget.y + "," + lastTarget.z;
+        } else {
+            targetSuffix = " \u00a7e[No block]";
+        }
+
+        String line1 = "\u00a76[WE Brush] \u00a7f" + entry.getBrushLabel()
+            + " \u00a77("
+            + entry.getDimensionSummary()
+            + ")"
+            + (entry.isHollow() ? " \u00a7b[H]" : "")
+            + targetSuffix;
+
+        StringBuilder l2 = new StringBuilder();
+        if (!entry.getMaterialLabel()
+            .isEmpty()) {
+            l2.append("\u00a77Blk: \u00a7f")
+                .append(entry.getMaterialLabel())
+                .append("  ");
+        }
+        if (!entry.getMaskLabel()
+            .isEmpty()) {
+            l2.append("\u00a77Mask: \u00a7d")
+                .append(entry.getMaskLabel())
+                .append("  ");
+        }
+        l2.append("\u00a77Rng: \u00a7f")
+            .append(entry.getRange())
+            .append("  [\u00a7e")
+            .append(KeyHandler.getSchematicViewerKeyDisplay())
+            .append("\u00a77] Brush");
+        String line2 = l2.toString();
+
+        int boxWidth = Math.max(font.getStringWidth(line1), font.getStringWidth(line2)) + textLeft + 4;
+        Gui.drawRect(4, topY, 4 + boxWidth, topY + 24, 0x9010141A);
+
+        if (hasIcon) {
+            drawBlockIcon(mc, entry.getBlockId(), entry.getBlockMeta(), 8, topY + 4);
+        }
+
+        font.drawStringWithShadow(line1, textLeft, topY + 3, 0xFFFFFF);
+        font.drawStringWithShadow(line2, textLeft, topY + 13, 0xDDDDDD);
+    }
+
+    private static void drawBlockIcon(Minecraft mc, int blockId, int meta, int x, int y) {
+        try {
+            Block block = Block.getBlockById(blockId);
+            Item item = block != null ? Item.getItemFromBlock(block) : null;
+            if (item == null) {
+                return;
+            }
+            ItemStack stack = new ItemStack(item, 1, Math.max(0, meta));
+            GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_LIGHTING_BIT);
+            try {
+                RenderHelper.enableGUIStandardItemLighting();
+                GL11.glEnable(GL11.GL_DEPTH_TEST);
+                GL11.glEnable(GL11.GL_BLEND);
+                ITEM_RENDERER.renderItemAndEffectIntoGUI(mc.fontRenderer, mc.getTextureManager(), stack, x, y);
+            } finally {
+                RenderHelper.disableStandardItemLighting();
+                GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+                GL11.glPopAttrib();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static float[] colorFor(BrushSnapshot.Entry entry) {
+        switch (entry.getBrushKind()) {
+            case BrushSnapshot.KIND_SMOOTH:
+                return new float[] { 0.30F, 0.72F, 1.00F };
+            case BrushSnapshot.KIND_GRAVITY:
+                return new float[] { 1.00F, 0.76F, 0.18F };
+            case BrushSnapshot.KIND_EXTINGUISH:
+                return new float[] { 1.00F, 0.42F, 0.16F };
+            case BrushSnapshot.KIND_BUTCHER:
+                return new float[] { 1.00F, 0.25F, 0.28F };
+            case BrushSnapshot.KIND_CLIPBOARD:
+                return new float[] { 0.22F, 0.92F, 0.95F };
+            default:
+                if (entry.isHollow()) {
+                    return new float[] { 0.68F, 0.48F, 1.00F };
+                }
+                return new float[] { 0.24F, 0.92F, 0.62F };
+        }
+    }
+
+    private void compileLists(BrushSnapshot.Entry entry, VoxelShell shell) {
+        if (shell.count <= 0) {
+            disposeLists();
+            return;
+        }
+        if (!hasLists) {
+            displayListBase = GLAllocation.generateDisplayLists(3);
+            hasLists = true;
+        }
+
+        int stride = shell.stride;
+        Tessellator tess = Tessellator.instance;
+
+        // List 0: textured ghost block quads
+        cachedHasTextureList = false;
+        if (entry.hasBlock() && entry.getBlockId() > 0) {
+            try {
+                Block block = Block.getBlockById(entry.getBlockId());
+                if (block != null) {
+                    int meta = Math.max(0, entry.getBlockMeta());
+                    IIcon[] icons = new IIcon[6];
+                    boolean anyIcon = false;
+                    for (int side = 0; side < 6; side++) {
+                        IIcon icon = block.getIcon(side, meta);
+                        icons[side] = icon;
+                        if (icon != null) {
+                            anyIcon = true;
+                        }
+                    }
+                    if (anyIcon) {
+                        int tint = 0xFFFFFF;
+                        try {
+                            tint = block.getRenderColor(meta);
+                        } catch (Throwable ignored) {}
+                        float tr = ((tint >> 16) & 0xFF) / 255.0F;
+                        float tg = ((tint >> 8) & 0xFF) / 255.0F;
+                        float tb = (tint & 0xFF) / 255.0F;
+
+                        GL11.glNewList(displayListBase, GL11.GL_COMPILE);
+                        tess.startDrawing(GL11.GL_QUADS);
+                        for (int i = 0; i < shell.count; i++) {
+                            emitTexturedFaces(
+                                tess,
+                                shell.x[i],
+                                shell.y[i],
+                                shell.z[i],
+                                stride,
+                                shell.faceMask[i],
+                                icons,
+                                tr,
+                                tg,
+                                tb);
+                        }
+                        tess.draw();
+                        GL11.glEndList();
+                        cachedHasTextureList = true;
+                    }
+                }
+            } catch (Throwable t) {
+                logger.log(Level.FINE, "Fallback to tint preview for brush block ID " + entry.getBlockId(), t);
+                cachedHasTextureList = false;
+            }
+        }
+
+        // List 1: untextured voxel quads (fallback / non-block brushes)
+        GL11.glNewList(displayListBase + 1, GL11.GL_COMPILE);
+        tess.startDrawing(GL11.GL_QUADS);
+        for (int i = 0; i < shell.count; i++) {
+            emitSolidFaces(tess, shell.x[i], shell.y[i], shell.z[i], stride, shell.faceMask[i]);
+        }
+        tess.draw();
+        GL11.glEndList();
+
+        // List 2: crisp block-aligned wireframe edges
+        GL11.glNewList(displayListBase + 2, GL11.GL_COMPILE);
+        tess.startDrawing(GL11.GL_LINES);
+        for (int i = 0; i < shell.count; i++) {
+            emitVoxelEdges(tess, shell.x[i], shell.y[i], shell.z[i], stride, shell.faceMask[i]);
+        }
+        tess.draw();
+        GL11.glEndList();
+    }
+
+    private void disposeLists() {
+        if (hasLists) {
+            GLAllocation.deleteDisplayLists(displayListBase);
+            displayListBase = -1;
+            hasLists = false;
+        }
+        cachedHasTextureList = false;
+    }
+
+    private static void emitTexturedFaces(Tessellator t, int bx, int by, int bz, int s, byte mask, IIcon[] icons,
+        float tr, float tg, float tb) {
+        double x0 = bx - EPS;
+        double y0 = by - EPS;
+        double z0 = bz - EPS;
+        double x1 = bx + s + EPS;
+        double y1 = by + s + EPS;
+        double z1 = bz + s + EPS;
+
+        if ((mask & VoxelShellBuilder.FACE_NEG_Y) != 0 && icons[0] != null) {
+            IIcon ic = icons[0];
+            t.setColorOpaque_F(tr * 0.55F, tg * 0.55F, tb * 0.55F);
+            t.addVertexWithUV(x0, y0, z0, ic.getMinU(), ic.getMinV());
+            t.addVertexWithUV(x1, y0, z0, ic.getMaxU(), ic.getMinV());
+            t.addVertexWithUV(x1, y0, z1, ic.getMaxU(), ic.getMaxV());
+            t.addVertexWithUV(x0, y0, z1, ic.getMinU(), ic.getMaxV());
+        }
+        if ((mask & VoxelShellBuilder.FACE_POS_Y) != 0 && icons[1] != null) {
+            IIcon ic = icons[1];
+            t.setColorOpaque_F(tr, tg, tb);
+            t.addVertexWithUV(x0, y1, z1, ic.getMinU(), ic.getMaxV());
+            t.addVertexWithUV(x1, y1, z1, ic.getMaxU(), ic.getMaxV());
+            t.addVertexWithUV(x1, y1, z0, ic.getMaxU(), ic.getMinV());
+            t.addVertexWithUV(x0, y1, z0, ic.getMinU(), ic.getMinV());
+        }
+        if ((mask & VoxelShellBuilder.FACE_NEG_Z) != 0 && icons[2] != null) {
+            IIcon ic = icons[2];
+            t.setColorOpaque_F(tr * 0.80F, tg * 0.80F, tb * 0.80F);
+            t.addVertexWithUV(x1, y0, z0, ic.getMinU(), ic.getMaxV());
+            t.addVertexWithUV(x0, y0, z0, ic.getMaxU(), ic.getMaxV());
+            t.addVertexWithUV(x0, y1, z0, ic.getMaxU(), ic.getMinV());
+            t.addVertexWithUV(x1, y1, z0, ic.getMinU(), ic.getMinV());
+        }
+        if ((mask & VoxelShellBuilder.FACE_POS_Z) != 0 && icons[3] != null) {
+            IIcon ic = icons[3];
+            t.setColorOpaque_F(tr * 0.80F, tg * 0.80F, tb * 0.80F);
+            t.addVertexWithUV(x0, y0, z1, ic.getMinU(), ic.getMaxV());
+            t.addVertexWithUV(x1, y0, z1, ic.getMaxU(), ic.getMaxV());
+            t.addVertexWithUV(x1, y1, z1, ic.getMaxU(), ic.getMinV());
+            t.addVertexWithUV(x0, y1, z1, ic.getMinU(), ic.getMinV());
+        }
+        if ((mask & VoxelShellBuilder.FACE_NEG_X) != 0 && icons[4] != null) {
+            IIcon ic = icons[4];
+            t.setColorOpaque_F(tr * 0.65F, tg * 0.65F, tb * 0.65F);
+            t.addVertexWithUV(x0, y0, z0, ic.getMinU(), ic.getMaxV());
+            t.addVertexWithUV(x0, y0, z1, ic.getMaxU(), ic.getMaxV());
+            t.addVertexWithUV(x0, y1, z1, ic.getMaxU(), ic.getMinV());
+            t.addVertexWithUV(x0, y1, z0, ic.getMinU(), ic.getMinV());
+        }
+        if ((mask & VoxelShellBuilder.FACE_POS_X) != 0 && icons[5] != null) {
+            IIcon ic = icons[5];
+            t.setColorOpaque_F(tr * 0.65F, tg * 0.65F, tb * 0.65F);
+            t.addVertexWithUV(x1, y0, z1, ic.getMinU(), ic.getMaxV());
+            t.addVertexWithUV(x1, y0, z0, ic.getMaxU(), ic.getMaxV());
+            t.addVertexWithUV(x1, y1, z0, ic.getMaxU(), ic.getMinV());
+            t.addVertexWithUV(x1, y1, z1, ic.getMinU(), ic.getMinV());
+        }
+    }
+
+    private static void emitSolidFaces(Tessellator t, int bx, int by, int bz, int s, byte mask) {
+        double x0 = bx - EPS;
+        double y0 = by - EPS;
+        double z0 = bz - EPS;
+        double x1 = bx + s + EPS;
+        double y1 = by + s + EPS;
+        double z1 = bz + s + EPS;
+
+        if ((mask & VoxelShellBuilder.FACE_NEG_Y) != 0) {
+            t.addVertex(x0, y0, z0);
+            t.addVertex(x1, y0, z0);
+            t.addVertex(x1, y0, z1);
+            t.addVertex(x0, y0, z1);
+        }
+        if ((mask & VoxelShellBuilder.FACE_POS_Y) != 0) {
+            t.addVertex(x0, y1, z1);
+            t.addVertex(x1, y1, z1);
+            t.addVertex(x1, y1, z0);
+            t.addVertex(x0, y1, z0);
+        }
+        if ((mask & VoxelShellBuilder.FACE_NEG_Z) != 0) {
+            t.addVertex(x1, y0, z0);
+            t.addVertex(x0, y0, z0);
+            t.addVertex(x0, y1, z0);
+            t.addVertex(x1, y1, z0);
+        }
+        if ((mask & VoxelShellBuilder.FACE_POS_Z) != 0) {
+            t.addVertex(x0, y0, z1);
+            t.addVertex(x1, y0, z1);
+            t.addVertex(x1, y1, z1);
+            t.addVertex(x0, y1, z1);
+        }
+        if ((mask & VoxelShellBuilder.FACE_NEG_X) != 0) {
+            t.addVertex(x0, y0, z0);
+            t.addVertex(x0, y0, z1);
+            t.addVertex(x0, y1, z1);
+            t.addVertex(x0, y1, z0);
+        }
+        if ((mask & VoxelShellBuilder.FACE_POS_X) != 0) {
+            t.addVertex(x1, y0, z1);
+            t.addVertex(x1, y0, z0);
+            t.addVertex(x1, y1, z0);
+            t.addVertex(x1, y1, z1);
+        }
+    }
+
+    private static void emitVoxelEdges(Tessellator t, int bx, int by, int bz, int s, byte mask) {
+        double x0 = bx - EPS;
+        double y0 = by - EPS;
+        double z0 = bz - EPS;
+        double x1 = bx + s + EPS;
+        double y1 = by + s + EPS;
+        double z1 = bz + s + EPS;
+
+        if ((mask & VoxelShellBuilder.FACE_NEG_X) != 0) {
+            quadLines(t, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0);
+        }
+        if ((mask & VoxelShellBuilder.FACE_POS_X) != 0) {
+            quadLines(t, x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0);
+        }
+        if ((mask & VoxelShellBuilder.FACE_NEG_Y) != 0) {
+            quadLines(t, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);
+        }
+        if ((mask & VoxelShellBuilder.FACE_POS_Y) != 0) {
+            quadLines(t, x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1);
+        }
+        if ((mask & VoxelShellBuilder.FACE_NEG_Z) != 0) {
+            quadLines(t, x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0);
+        }
+        if ((mask & VoxelShellBuilder.FACE_POS_Z) != 0) {
+            quadLines(t, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1);
+        }
+    }
+
+    private static void emitBoxLines(Tessellator t, int bx, int by, int bz, int s) {
+        double e = 0.015D;
+        double x0 = bx - e;
+        double y0 = by - e;
+        double z0 = bz - e;
+        double x1 = bx + s + e;
+        double y1 = by + s + e;
+        double z1 = bz + s + e;
+        t.startDrawing(GL11.GL_LINES);
+        quadLines(t, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);
+        quadLines(t, x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1);
+        t.addVertex(x0, y0, z0);
+        t.addVertex(x0, y1, z0);
+        t.addVertex(x1, y0, z0);
+        t.addVertex(x1, y1, z0);
+        t.addVertex(x1, y0, z1);
+        t.addVertex(x1, y1, z1);
+        t.addVertex(x0, y0, z1);
+        t.addVertex(x0, y1, z1);
+        t.draw();
+    }
+
+    private static void quadLines(Tessellator t, double ax, double ay, double az, double bx, double by, double bz,
+        double cx, double cy, double cz, double dx, double dy, double dz) {
+        t.addVertex(ax, ay, az);
+        t.addVertex(bx, by, bz);
+        t.addVertex(bx, by, bz);
+        t.addVertex(cx, cy, cz);
+        t.addVertex(cx, cy, cz);
+        t.addVertex(dx, dy, dz);
+        t.addVertex(dx, dy, dz);
+        t.addVertex(ax, ay, az);
+    }
+}

@@ -32,6 +32,10 @@ public class CylinderBrush implements Brush {
         this.height = height;
     }
 
+    public int getHeight() {
+        return height;
+    }
+
     @Override
     public void build(EditSession editSession, Vector position, Pattern pattern, double size)
         throws MaxChangedBlocksException {

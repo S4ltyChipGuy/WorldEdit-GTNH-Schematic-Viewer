@@ -338,5 +338,22 @@ public final class WorldEditConfig {
         @Config.RangeInt(min = 1024, max = 262144)
         @Config.Reloadable(RELOAD)
         public static int maxVoxelSurfaceBlocks;
+
+        @Config.Comment("Enable live blocky voxel and ghost-block preview when holding a bound WorldEdit brush or lrbuild tool.")
+        @Config.DefaultBoolean(true)
+        @Config.Reloadable(RELOAD)
+        public static boolean enableBrushPreview;
+
+        @Config.Comment("Default visual style for live brush preview: 0=Grid, 1=Ghost, 2=Ghost+Grid.")
+        @Config.DefaultInt(2)
+        @Config.RangeInt(min = 0, max = 2)
+        @Config.Reloadable(RELOAD)
+        public static int defaultBrushVisualStyle;
+
+        @Config.Comment("Default opacity percentage (15-95) for translucent ghost blocks in the live brush preview.")
+        @Config.DefaultInt(55)
+        @Config.RangeInt(min = 15, max = 95)
+        @Config.Reloadable(RELOAD)
+        public static int brushGhostOpacity;
     }
 }

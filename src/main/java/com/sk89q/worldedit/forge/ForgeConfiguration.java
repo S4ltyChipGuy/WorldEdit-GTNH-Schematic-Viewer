@@ -144,6 +144,9 @@ public class ForgeConfiguration extends LocalConfiguration {
         liveCursorPreview = WorldEditConfig.Cui.liveCursorPreview;
         defaultCuiVisualStyle = WorldEditConfig.Cui.defaultVisualStyle;
         maxVoxelSurfaceBlocks = WorldEditConfig.Cui.maxVoxelSurfaceBlocks;
+        enableBrushPreview = WorldEditConfig.Cui.enableBrushPreview;
+        defaultBrushVisualStyle = WorldEditConfig.Cui.defaultBrushVisualStyle;
+        brushGhostOpacity = WorldEditConfig.Cui.brushGhostOpacity;
     }
 
     @Override

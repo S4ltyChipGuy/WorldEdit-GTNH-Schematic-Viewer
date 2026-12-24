@@ -51,12 +51,25 @@ import com.sk89q.worldedit.command.ClipboardCommands;
 import com.sk89q.worldedit.command.HistoryCommands;
 import com.sk89q.worldedit.command.PreviewCommands;
 import com.sk89q.worldedit.command.SchematicCommands;
+import com.sk89q.worldedit.command.tool.BrushTool;
+import com.sk89q.worldedit.command.tool.InvalidToolBindException;
+import com.sk89q.worldedit.command.tool.brush.ClipboardBrush;
+import com.sk89q.worldedit.command.tool.brush.CylinderBrush;
+import com.sk89q.worldedit.command.tool.brush.GravityBrush;
+import com.sk89q.worldedit.command.tool.brush.HollowCylinderBrush;
+import com.sk89q.worldedit.command.tool.brush.HollowSphereBrush;
+import com.sk89q.worldedit.command.tool.brush.OperationFactoryBrush;
+import com.sk89q.worldedit.command.tool.brush.SmoothBrush;
+import com.sk89q.worldedit.command.tool.brush.SphereBrush;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extension.input.NoMatchException;
 import com.sk89q.worldedit.extension.input.ParserContext;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extension.platform.permission.ActorSelectorLimits;
+import com.sk89q.worldedit.extent.NullExtent;
 import com.sk89q.worldedit.forge.ForgeWorldEdit;
+import com.sk89q.worldedit.forge.preview.net.PacketBrushAction;
+import com.sk89q.worldedit.forge.preview.net.PacketBrushSync;
 import com.sk89q.worldedit.forge.preview.net.PacketLoadSchematic;
 import com.sk89q.worldedit.forge.preview.net.PacketOpenPreviewGui;
 import com.sk89q.worldedit.forge.preview.net.PacketPreviewAction;
@@ -67,8 +80,12 @@ import com.sk89q.worldedit.forge.preview.net.PacketSchematicList;
 import com.sk89q.worldedit.forge.preview.net.PacketSelectionAction;
 import com.sk89q.worldedit.forge.preview.net.PacketSelectionSync;
 import com.sk89q.worldedit.forge.preview.net.PreviewNetwork;
+import com.sk89q.worldedit.function.Contextual;
+import com.sk89q.worldedit.function.EditContext;
+import com.sk89q.worldedit.function.RegionFunction;
 import com.sk89q.worldedit.function.RegionMaskingFilter;
 import com.sk89q.worldedit.function.block.BlockReplace;
+import com.sk89q.worldedit.function.factory.Apply;
 import com.sk89q.worldedit.function.mask.AbstractMask;
 import com.sk89q.worldedit.function.mask.Mask;
 import com.sk89q.worldedit.function.mask.Mask2D;
@@ -77,6 +94,7 @@ import com.sk89q.worldedit.function.pattern.Pattern;
 import com.sk89q.worldedit.function.visitor.RegionVisitor;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.regions.RegionSelector;
+import com.sk89q.worldedit.regions.factory.CuboidRegionFactory;
 import com.sk89q.worldedit.regions.selector.ConvexPolyhedralRegionSelector;
 import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
 import com.sk89q.worldedit.regions.selector.CylinderRegionSelector;
@@ -117,6 +135,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
     private final ForgeWorldEdit mod;
     private final Set<UUID> capablePlayers = ConcurrentHashMap.newKeySet();
     private final Set<UUID> dirtySelections = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> dirtyBrushes = ConcurrentHashMap.newKeySet();
     private final Map<UUID, PlayerPipeline> pipelines = new ConcurrentHashMap<UUID, PlayerPipeline>();
     private final Queue<Runnable> serverTasks = new ConcurrentLinkedQueue<Runnable>();
     private final ExecutorService executor = Executors.newSingleThreadExecutor(new ThreadFactory() {
@@ -158,6 +177,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         serverTasks.clear();
         pipelines.clear();
         dirtySelections.clear();
+        dirtyBrushes.clear();
         capablePlayers.clear();
     }
 
@@ -351,6 +371,17 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         }
     }
 
+    @Override
+    public void syncBrushes(Player player, LocalSession session) {
+        if (player == null) {
+            return;
+        }
+        UUID uuid = player.getUniqueId();
+        if (capablePlayers.contains(uuid)) {
+            dirtyBrushes.add(uuid);
+        }
+    }
+
     // ------------------------------------------------------------------ Forge Events
 
     @SubscribeEvent
@@ -374,6 +405,15 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
                 UUID uuid = it.next();
                 it.remove();
                 sendSelectionSnapshot(uuid);
+            }
+        }
+
+        if (!dirtyBrushes.isEmpty()) {
+            java.util.Iterator<UUID> it = dirtyBrushes.iterator();
+            while (it.hasNext()) {
+                UUID uuid = it.next();
+                it.remove();
+                sendBrushSnapshot(uuid);
             }
         }
 
@@ -407,6 +447,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         UUID uuid = event.player.getUniqueID();
         if (capablePlayers.contains(uuid)) {
             dirtySelections.add(uuid);
+            dirtyBrushes.add(uuid);
         }
     }
 
@@ -418,6 +459,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         UUID uuid = event.player.getUniqueID();
         capablePlayers.remove(uuid);
         dirtySelections.remove(uuid);
+        dirtyBrushes.remove(uuid);
         PlayerPipeline pipeline = pipelines.remove(uuid);
         if (pipeline != null) {
             pipeline.generation.incrementAndGet();
@@ -435,6 +477,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         final UUID uuid = mp.getUniqueID();
         handler.capablePlayers.add(uuid);
         handler.dirtySelections.add(uuid);
+        handler.dirtyBrushes.add(uuid);
         handler.serverTasks.offer(() -> {
             if (activeInstance != handler) {
                 return;
@@ -506,6 +549,20 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         handler.serverTasks.offer(() -> {
             if (activeInstance == handler) {
                 handler.processSelectionAction(uuid, msg);
+            }
+        });
+    }
+
+    public static void handleBrushAction(EntityPlayerMP mp, PacketBrushAction msg) {
+        ForgePreviewSyncHandler handler = activeInstance;
+        if (handler == null || mp == null) {
+            return;
+        }
+        final UUID uuid = mp.getUniqueID();
+        handler.capablePlayers.add(uuid);
+        handler.serverTasks.offer(() -> {
+            if (activeInstance == handler) {
+                handler.processBrushAction(uuid, msg);
             }
         });
     }
@@ -983,6 +1040,213 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
                 we.flushBlockBag(player, editSession);
             });
         }
+    }
+
+    private void sendBrushSnapshot(UUID uuid) {
+        EntityPlayerMP mp = findPlayer(uuid);
+        if (mp == null || mp.playerNetServerHandler == null || !capablePlayers.contains(uuid)) {
+            return;
+        }
+        WorldEdit we = WorldEdit.getInstance();
+        Player player = wrapPlayer(mp);
+        LocalSession session = we.getSessionManager()
+            .get(player);
+        BrushSnapshot snapshot = BrushSnapshot.fromSession(session);
+        PreviewNetwork.CHANNEL.sendTo(new PacketBrushSync(snapshot), mp);
+    }
+
+    private void processBrushAction(UUID uuid, PacketBrushAction msg) {
+        EntityPlayerMP mp = findPlayer(uuid);
+        if (mp == null || mp.playerNetServerHandler == null) {
+            return;
+        }
+        WorldEdit we = WorldEdit.getInstance();
+        Player player = wrapPlayer(mp);
+        LocalSession session = we.getSessionManager()
+            .get(player);
+
+        try {
+            switch (msg.getAction()) {
+                case PacketBrushAction.ACTION_REQUEST_SYNC:
+                    dirtyBrushes.add(uuid);
+                    break;
+                case PacketBrushAction.ACTION_UNDO:
+                    if (!checkAnyPermission(player, "worldedit.history.undo")) return;
+                    new HistoryCommands(we).undo(player, session, 1, null);
+                    break;
+                case PacketBrushAction.ACTION_UNBIND: {
+                    int item = player.getItemInHand();
+                    if (item <= 0) {
+                        player.printError("Hold the brush item to unbind.");
+                        return;
+                    }
+                    session.setTool(item, null);
+                    dirtyBrushes.add(uuid);
+                    player.print("Brush unbound from your current item.");
+                    break;
+                }
+                case PacketBrushAction.ACTION_CONFIGURE:
+                    configureBrushFromGui(we, player, session, msg);
+                    break;
+                default:
+                    break;
+            }
+        } catch (InvalidToolBindException e) {
+            player.printError(e.getMessage() != null ? e.getMessage() : "Hold a non-block tool item (not the wand).");
+        } catch (WorldEditException e) {
+            player.printError(describeError(e));
+        }
+    }
+
+    private void configureBrushFromGui(WorldEdit we, Player player, LocalSession session, PacketBrushAction msg)
+        throws WorldEditException {
+        int item = player.getItemInHand();
+        if (item <= 0) {
+            player.printError("Hold a non-block tool item (not the wand) to bind a brush.");
+            return;
+        }
+
+        double radius = Math.max(1.0D, msg.getRadius());
+        int height = msg.getHeight();
+        int range = msg.getRange() > 0 ? Math.min(msg.getRange(), 500) : -1;
+        boolean hollow = msg.isHollow();
+        byte kind = msg.getBrushKind();
+
+        we.checkMaxBrushRadius(radius);
+
+        ParserContext ctx = new ParserContext();
+        ctx.setActor(player);
+        ctx.setWorld(player.getWorld());
+        ctx.setSession(session);
+
+        String maskInput = msg.getMask()
+            .trim();
+        Mask mask = null;
+        String maskLabel = null;
+        if (!maskInput.isEmpty()) {
+            try {
+                mask = we.getMaskFactory()
+                    .parseFromInput(maskInput, ctx);
+                maskLabel = maskInput;
+            } catch (NoMatchException e) {
+                player.printError("Invalid mask: " + e.getMessage());
+                return;
+            }
+        }
+
+        String patInput = msg.getPattern()
+            .trim();
+        boolean needsBlock = (kind == BrushSnapshot.KIND_SPHERE || kind == BrushSnapshot.KIND_CYLINDER
+            || kind == BrushSnapshot.KIND_SHAPED_CUBOID);
+        Pattern fill = null;
+        String matLabel = null;
+        if (needsBlock) {
+            String effectivePat = patInput.isEmpty() ? "stone" : patInput;
+            try {
+                fill = we.getPatternFactory()
+                    .parseFromInput(effectivePat, ctx);
+                matLabel = effectivePat;
+            } catch (NoMatchException e) {
+                player.printError("Invalid pattern: " + e.getMessage());
+                return;
+            }
+        }
+
+        BrushTool tool;
+        String confirm;
+        switch (kind) {
+            case BrushSnapshot.KIND_CYLINDER: {
+                if (!checkAnyPermission(player, "worldedit.brush.cylinder")) return;
+                int h = height == 0 ? 1 : height;
+                we.checkMaxBrushRadius(Math.abs(h));
+                tool = session.getBrushTool(item);
+                tool.setFill(fill);
+                tool.setMaterialLabel(matLabel);
+                tool.setOperationLabel(null);
+                tool.setSize(radius);
+                tool.setBrush(hollow ? new HollowCylinderBrush(h) : new CylinderBrush(h), "worldedit.brush.cylinder");
+                confirm = String
+                    .format("Cylinder brush configured (R:%.0f, H:%d%s).", radius, h, hollow ? ", hollow" : "");
+                break;
+            }
+            case BrushSnapshot.KIND_SHAPED_CUBOID: {
+                if (!checkAnyPermission(player, "worldedit.brush.set")) return;
+                final Pattern boundFill = fill;
+                Contextual<Operation> opFactory = new Apply(new Contextual<RegionFunction>() {
+
+                    @Override
+                    public RegionFunction createFromContext(EditContext context) {
+                        Pattern p = context.getFill() != null ? context.getFill() : boundFill;
+                        return new BlockReplace(
+                            context.getDestination() != null ? context.getDestination() : new NullExtent(),
+                            p);
+                    }
+                });
+                tool = session.getBrushTool(item);
+                tool.setFill(fill);
+                tool.setMaterialLabel(matLabel);
+                tool.setOperationLabel("Set");
+                tool.setSize((int) radius);
+                tool.setBrush(new OperationFactoryBrush(opFactory, new CuboidRegionFactory()), "worldedit.brush.set");
+                confirm = String.format("Cuboid brush configured (R:%d).", (int) radius);
+                break;
+            }
+            case BrushSnapshot.KIND_SMOOTH: {
+                if (!checkAnyPermission(player, "worldedit.brush.smooth")) return;
+                int iter = Math.max(1, Math.min(10, height <= 0 ? 4 : height));
+                tool = session.getBrushTool(item);
+                tool.setSize(radius);
+                tool.setOperationLabel(null);
+                tool.setMaterialLabel(null);
+                tool.setBrush(new SmoothBrush(iter, false), "worldedit.brush.smooth");
+                confirm = String.format("Smooth brush configured (R:%.0f, %dx).", radius, iter);
+                break;
+            }
+            case BrushSnapshot.KIND_GRAVITY: {
+                if (!checkAnyPermission(player, "worldedit.brush.gravity")) return;
+                boolean fullY = height == 1;
+                tool = session.getBrushTool(item);
+                tool.setSize(radius);
+                tool.setOperationLabel(null);
+                tool.setMaterialLabel(null);
+                tool.setBrush(new GravityBrush(fullY), "worldedit.brush.gravity");
+                confirm = String.format("Gravity brush configured (R:%.0f%s).", radius, fullY ? ", FullY" : "");
+                break;
+            }
+            case BrushSnapshot.KIND_CLIPBOARD: {
+                if (!checkAnyPermission(player, "worldedit.brush.clipboard")) return;
+                ClipboardHolder holder = session.getClipboard();
+                Vector size = holder.getClipboard()
+                    .getDimensions();
+                we.checkMaxBrushRadius(size.getBlockX());
+                we.checkMaxBrushRadius(size.getBlockY());
+                we.checkMaxBrushRadius(size.getBlockZ());
+                tool = session.getBrushTool(item);
+                tool.setOperationLabel(null);
+                tool.setMaterialLabel(null);
+                tool.setBrush(new ClipboardBrush(holder, true, false), "worldedit.brush.clipboard");
+                confirm = "Clipboard brush configured.";
+                break;
+            }
+            case BrushSnapshot.KIND_SPHERE:
+            default: {
+                if (!checkAnyPermission(player, "worldedit.brush.sphere")) return;
+                tool = session.getBrushTool(item);
+                tool.setFill(fill);
+                tool.setMaterialLabel(matLabel);
+                tool.setOperationLabel(null);
+                tool.setSize(radius);
+                tool.setBrush(hollow ? new HollowSphereBrush() : new SphereBrush(), "worldedit.brush.sphere");
+                confirm = String.format("Sphere brush configured (R:%.0f%s).", radius, hollow ? ", hollow" : "");
+                break;
+            }
+        }
+
+        tool.setMask(mask);
+        tool.setMaskLabel(maskLabel);
+        tool.setRange(range);
+        dirtyBrushes.add(player.getUniqueId());
+        player.print(confirm);
     }
 
     // ------------------------------------------------------------------ Helpers

@@ -67,6 +67,7 @@ public class GuiSchematicControl extends GuiScreen {
     private static final int BTN_CLEAR = 29;
     private static final int BTN_TAB_SCHEMATIC = 30;
     private static final int BTN_TAB_SHAPES = 31;
+    private static final int BTN_TAB_BRUSH = 32;
 
     private int panelLeft;
     private int panelTop;
@@ -90,11 +91,12 @@ public class GuiSchematicControl extends GuiScreen {
         int x0 = panelLeft + 8;
         int yBase = panelTop + TAB_OFFSET;
 
-        // Top tab bar: [Schematic] | [Shapes / Wand]
-        GuiButton tabSchem = new GuiButton(BTN_TAB_SCHEMATIC, x0, panelTop + 5, 92, 16, "\u00a7bSchematic");
+        // Top tab bar: [Schematic] | [Shapes] | [Brush]
+        GuiButton tabSchem = new GuiButton(BTN_TAB_SCHEMATIC, x0, panelTop + 5, 60, 16, "\u00a7bSchematic");
         tabSchem.enabled = false;
         this.buttonList.add(tabSchem);
-        this.buttonList.add(new GuiButton(BTN_TAB_SHAPES, x0 + 96, panelTop + 5, 92, 16, "Shapes / Wand"));
+        this.buttonList.add(new GuiButton(BTN_TAB_SHAPES, x0 + 64, panelTop + 5, 60, 16, "Shapes"));
+        this.buttonList.add(new GuiButton(BTN_TAB_BRUSH, x0 + 128, panelTop + 5, 60, 16, "Brush"));
 
         addAxisRow(x0, yBase + 30, BTN_X_M10, BTN_X_M1, BTN_X_P1, BTN_X_P10);
         addAxisRow(x0, yBase + 48, BTN_Y_M10, BTN_Y_M1, BTN_Y_P1, BTN_Y_P10);
@@ -286,6 +288,9 @@ public class GuiSchematicControl extends GuiScreen {
                 return;
             case BTN_TAB_SHAPES:
                 manager.openGui(PreviewSyncHandler.GUI_SHAPES);
+                return;
+            case BTN_TAB_BRUSH:
+                manager.openGui(PreviewSyncHandler.GUI_BRUSH);
                 return;
             default:
                 break;

@@ -38,6 +38,7 @@ public class GuiShapeSelection extends GuiScreen {
 
     private static final int BTN_TAB_SCHEMATIC = 1;
     private static final int BTN_TAB_SHAPES = 2;
+    private static final int BTN_TAB_BRUSH = 3;
 
     private static final int BTN_MODE_CUBOID = 10;
     private static final int BTN_MODE_EXTEND = 11;
@@ -84,12 +85,14 @@ public class GuiShapeSelection extends GuiScreen {
 
         int x0 = panelLeft + 8;
 
-        // Top tab bar: [Schematic] | [Shapes / Wand]
-        GuiButton tabSchem = new GuiButton(BTN_TAB_SCHEMATIC, x0, panelTop + 6, 98, 16, "Schematic");
-        GuiButton tabShapes = new GuiButton(BTN_TAB_SHAPES, x0 + 102, panelTop + 6, 98, 16, "\u00a7bShapes / Wand");
+        // Top tab bar: [Schematic] | [Shapes] | [Brush]
+        GuiButton tabSchem = new GuiButton(BTN_TAB_SCHEMATIC, x0, panelTop + 6, 64, 16, "Schematic");
+        GuiButton tabShapes = new GuiButton(BTN_TAB_SHAPES, x0 + 68, panelTop + 6, 64, 16, "\u00a7bShapes");
         tabShapes.enabled = false;
+        GuiButton tabBrush = new GuiButton(BTN_TAB_BRUSH, x0 + 136, panelTop + 6, 64, 16, "Brush");
         this.buttonList.add(tabSchem);
         this.buttonList.add(tabShapes);
+        this.buttonList.add(tabBrush);
 
         // 7 shape modes (2 compact rows)
         this.buttonList.add(modeButtons[0] = new GuiButton(BTN_MODE_CUBOID, x0, panelTop + 36, 48, 18, "Cuboid"));
@@ -197,6 +200,9 @@ public class GuiShapeSelection extends GuiScreen {
                 } else {
                     previewMgr.openGui(PreviewSyncHandler.GUI_BROWSER);
                 }
+                return;
+            case BTN_TAB_BRUSH:
+                previewMgr.openGui(PreviewSyncHandler.GUI_BRUSH);
                 return;
             case BTN_MODE_CUBOID:
                 mgr.setMode(SelectionSnapshot.MODE_CUBOID);

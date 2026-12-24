@@ -47,10 +47,10 @@ public final class ToolUtilCommands {
     // spotless:off
     static LiteralCommandNode<ICommandSender> maskNode() {
         return literal("mask", "Set the brush mask")
-                .executes(run("worldedit.brush.options.mask", c -> mask(c.player(), c.session(), null)))
+                .executes(run("worldedit.brush.options.mask", c -> mask(c.player(), c.session(), null, null)))
                 .then(word("mask")
                         .executes(run("worldedit.brush.options.mask",
-                                c -> mask(c.player(), c.session(), c.mask("mask")))))
+                                c -> mask(c.player(), c.session(), c.mask("mask"), c.string("mask")))))
                 .build();
     }
 
@@ -58,7 +58,7 @@ public final class ToolUtilCommands {
         return literal("material", "Set the brush material").executes(Nodes.USAGE)
                 .then(word("pattern")
                         .executes(run("worldedit.brush.options.material",
-                                c -> material(c.player(), c.session(), c.pattern("pattern")))))
+                                c -> material(c.player(), c.session(), c.pattern("pattern"), c.string("pattern")))))
                 .build();
     }
 
@@ -101,15 +101,22 @@ public final class ToolUtilCommands {
         }
     }
 
-    private static void mask(Player player, LocalSession session, Mask mask) throws Exception {
-        session.getBrushTool(player.getItemInHand())
-            .setMask(mask);
+    private static void mask(Player player, LocalSession session, Mask mask, String rawMask) throws Exception {
+        com.sk89q.worldedit.command.tool.BrushTool tool = session.getBrushTool(player.getItemInHand());
+        tool.setMask(mask);
+        tool.setMaskLabel(mask == null ? null : rawMask);
+        com.sk89q.worldedit.WorldEdit.getInstance()
+            .notifyBrushesChanged(player, session);
         player.print(mask == null ? "Brush mask disabled." : "Brush mask set.");
     }
 
-    private static void material(Player player, LocalSession session, Pattern pattern) throws Exception {
-        session.getBrushTool(player.getItemInHand())
-            .setFill(pattern);
+    private static void material(Player player, LocalSession session, Pattern pattern, String rawPattern)
+        throws Exception {
+        com.sk89q.worldedit.command.tool.BrushTool tool = session.getBrushTool(player.getItemInHand());
+        tool.setFill(pattern);
+        tool.setMaterialLabel(rawPattern);
+        com.sk89q.worldedit.WorldEdit.getInstance()
+            .notifyBrushesChanged(player, session);
         player.print("Brush material set.");
     }
 
@@ -118,6 +125,8 @@ public final class ToolUtilCommands {
         call.session()
             .getBrushTool(player.getItemInHand())
             .setRange(call.integer("range"));
+        call.worldEdit()
+            .notifyBrushesChanged(player, call.session());
         player.print("Brush range set.");
     }
 
@@ -129,6 +138,8 @@ public final class ToolUtilCommands {
         call.session()
             .getBrushTool(player.getItemInHand())
             .setSize(radius);
+        call.worldEdit()
+            .notifyBrushesChanged(player, call.session());
         player.print("Brush size set.");
     }
 }
