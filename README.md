@@ -4,9 +4,9 @@
 
 # WorldEdit GTNH — Schematic Viewer
 
-> **All standard [WorldEdit GTNH (`1.0.4`)](https://github.com/GTNewHorizons/worldedit-gtnh) features work identically**, plus an integrated **in-world 3D Schematic Viewer & Builder** for Minecraft 1.7.10 / [GT New Horizons](https://github.com/GTNewHorizons/GT-New-Horizons-Modpack).
+> **All standard [WorldEdit GTNH (`1.0.4`)](https://github.com/GTNewHorizons/worldedit-gtnh) features work identically**, plus a unified **`V`** interface featuring an **in-world 3D Schematic Viewer & Builder**, **Native Blocky Voxel 3D Selection CUI (`Shapes`)**, a **Searchable GTNH Block Picker (`19,549+` blocks)**, and a **Redesigned Live Brush Panel (`Brush`)** for Minecraft 1.7.10 / [GT New Horizons](https://github.com/GTNewHorizons/GT-New-Horizons-Modpack).
 
-Instead of pasting schematics blindly or running Schematica alongside WorldEdit, you can browse `.schematic` files or copy any wand selection, preview it live as a translucent 3D hologram, move/rotate/flip/slice it in-world, and build it with `//build` (with full `//undo` support).
+Instead of pasting schematics blindly, juggling external selection mods, or memorizing modded block IDs, everything lives in one clean, lightweight 3-tab GUI — with full `//undo` support and sparse `16×16×16` storage for massive bases.
 
 Requires [GTNHLib](https://github.com/GTNewHorizons/GTNHLib).
 
@@ -14,56 +14,84 @@ Requires [GTNHLib](https://github.com/GTNewHorizons/GTNHLib).
 
 ## Download & Installation
 
-1. Go to [**Releases**](https://github.com/S4ltyChipGuy/WorldEdit-GTNH-Schematic-Viewer/releases/latest) and download the main mod JAR (e.g. **`worldedit-1.0.4-schematic-viewer.1.jar`**).
+1. Go to [**Releases**](https://github.com/S4ltyChipGuy/WorldEdit-GTNH-Schematic-Viewer/releases/latest) and download the main mod JAR (e.g. **`worldedit-1.0.4-schematic-viewer.2.jar`**).
    > Do **not** download `-dev`, `-dev-preshadow`, or `-sources` files.
 2. Replace any existing `worldedit-*.jar` in your GTNH `mods/` folder:
    - **Singleplayer:** install on your client.
-   - **Multiplayer:** install on **both client and server** (uses the `WEPreview` v2 network channel).
+   - **Multiplayer:** install on **both client and server** (uses the `WEPreview` **protocol v5** network channel).
 3. Place your `.schematic` files in `config/worldedit/schematics/` (configurable via `worldedit.cfg`).
 
 ---
 
-## How to Use the Schematic Viewer (Step-by-Step)
+## Feature Tour — Unified 3-Tab GUI & New Visual Tools (`v1.0.4.2`)
 
-### Workflow 1: Load & Build a Saved Schematic
+This tour walks through the core screens of `v1.0.4.2` in order (highlighting the main new tools without listing every single sub-panel).
 
-#### Step 1 — Open the Schematic Browser (`Shift+V` or `//preview browse`)
-Press **`Shift+V`** (or **`V`** when no preview is active) to browse all `.schematic` files in your schematics folder with live search and file sizes. Select a schematic and click **`Load & Preview`**.
+### 1. Unified Schematic Browser (`V` / `Shift+V`)
+Press **`Shift+V`** (or **`V`** when no preview is active) to open the **Schematic Browser**, now topped with the unified 3-tab bar (**`Schematic`** | **`Shapes`** | **`Brush`**). Browse all `.schematic` files in your folder with live search, file sizes (including massive bases like `CompleteBase_AntiGTNH_worldedit`), **`Refresh`**, and quick buttons for **`Load & Preview`**, **`Copy Wand`**, **`Clipboard`**, and **`Controls`**.
 
-![Step 1 — Schematic Browser](docs/images/schematic-viewer/01-schematic-browser.png)
+![1 — Unified Schematic Browser with Schematic, Shapes, and Brush tabs](docs/images/v1.0.4.2/01-unified-schematic-browser.png)
 
-#### Step 2 — Position, Rotate, Flip & Slice the 3D Hologram (`V` or `//preview gui`)
-The schematic appears in-world as a translucent 3D hologram with a cyan bounding box and a gold placement corner marker. Press **`V`** to open the compact side control panel without obstructing your view:
-- **Nudge X / Y / Z** by `±1` or `±10` (hold **`Shift`** for `×10` steps).
-- **`Move Here`** snaps the structure's minimum corner straight to your current position.
-- **`Rot -90°` / `Rot +90°` / `Flip E/W` / `Flip N/S` / `Reset Rot`** transform the hologram **in place** without shifting its corner away.
-- **Layer slicing** (`All` / `Single` / `<= Y`), **Alpha** (`20%–100%`), **`Blocks` / `Wire`**, and **`Hide` / `Show`**.
+### 2. Shapes Tab — Native Blocky Voxel 3D Selection CUI
+Switch to the **`Shapes`** tab to dock a compact control panel on the left side of the screen. Pick any of the **7 `//sel` modes** (`Cuboid`, `Extend`, `Sphere`, `Ellips.`, `Cylinder`, `Poly 2D`, `Convex`), see your active selection status (`Blocky voxel CUI active`), toggle visual options (**`Style: Grid+Tint`**, **`Hint: Filled`**, **`Live: ON`**, **`CUI: ON`**), enter or **`Pick`** a block/pattern, and run 1-click actions (**`Fill`**, **`Hollow`**, **`Clear`**, **`Copy -> 3D`**, **`Undo`**, **`Desel`**).
 
-![Step 2 — 3D Hologram Preview & Control Panel](docs/images/schematic-viewer/02-hologram-preview-controls.png)
+![2 — Shapes tab with native blocky voxel 3D selection CUI controls](docs/images/v1.0.4.2/02-shapes-tab-cui.png)
 
-#### Step 3 — Build In-World (`BUILD` or `//build [-as]`)
-Toggle **`-a`** (skip air blocks) and **`-s`** (select built area afterwards) if needed, then click **`BUILD`** (or run `//build`). Large builds run smoothly across server ticks, can be undone with **`//undo`**, and automatically close the preview once finished.
+### 3. Full Searchable GTNH Block Picker (`Pick`)
+Click **`Pick`** in either **`Shapes`** or **`Brush`** to open the **`Pick Shape Block (GTNH)`** visual grid. It lists **every registered vanilla and GTNH modded block and sub-block** (`19,549` blocks across `435` pages in this GTNH instance) with instant search by name, mod ID, or numeric `ID:meta`, mouse-wheel scrolling, hover tooltips, **`+Mix`** / `Shift+Click` for multi-block weighted mixes, and **`Air (0)`** / **`Held`** quick buttons.
 
-![Step 3 — Built Schematic in World](docs/images/schematic-viewer/03-schematic-built.png)
+![3 — Searchable visual GTNH Block Picker showing 19,549 blocks across 435 pages](docs/images/v1.0.4.2/03-gtnh-block-picker.png)
+
+### 4. Live Block Preview for Any Vanilla or GTNH ID
+Once you select a block from the picker or type any ID/name directly into the input box (for example **`2101:15`**), the preview bar underneath immediately shows the **real rendered block icon**, its localized GTNH name (**`Cubits`**), and **`ID 2101:15`** — so you always see exactly what block you are about to place without memorizing IDs.
+
+![4 — Shapes tab showing live icon, name (Cubits), and ID 2101:15 preview](docs/images/v1.0.4.2/04-shapes-live-block-preview.png)
+
+### 5. Advanced Brush Panel & Live Aim Preview
+Switch to the **`Brush`** tab to configure any brush visually with automatic live in-world aim preview:
+- **8 tools (2×4):** `Sphere`, `Cylinder`, `Cuboid`, `Erase` (1-click air brush), `Smooth`, `Gravity`, `Exting.` (extinguish fire), and `Clipbrd` (plus automatic preview for `//tool lrbuild`).
+- **Size & shape controls:** `Filled` / `Hollow` toggle, radius (`R`), and height / smoothing iterations.
+- **`Paint Block (what to place)`:** live icon + name + `ID:meta` preview (here **`20`** → **`Glass (20:0)`**), **`Pick`** button, and 1-click **`Air`** button.
+- **`Target Filter / Mask (replaces)`:** 4 plain-English 1-click presets (**`All`**, **`Air Only`**, **`Non-Air`**, **`Custom`**) with **`ONLY`** / **`NOT !`** invert toggle, **`Pick`** button, and a live plain-English explanation line (`Replaces ALL blocks (air + solid)`).
+- **Preview & bind controls:** **`Ghost+Grid`** style cycle, **`Prev:ON`**, **`A:55%`** opacity cycle (`35% / 55% / 75% / 90%`), reach **`R:250`**, and **`Apply / Bind`**, **`Undo`**, **`Unbind`**.
+- When **`Clipbrd`** is selected, dedicated **`Skip Air`** (`-a`) and **`Pos: Centered / CopyOrigin`** (`-p`) toggles appear, and the clipboard brush renders its **actual 3D blocks** in-world.
+
+![5 — Redesigned Brush panel with 8 tools, live Glass (20:0) preview, and Target Filter presets](docs/images/v1.0.4.2/05-advanced-brush-panel.png)
+
+---
+
+## In-World 3D Hologram & Wand-Copy Workflows
+
+### Workflow 1: Position, Transform & Build a Schematic
+
+#### Position, Rotate, Flip & Slice (`V` or `//preview gui`)
+After clicking **`Load & Preview`** in the Schematic Browser, the schematic appears in-world as a translucent 3D hologram with a cyan bounding box and a gold placement corner marker. Press **`V`** to nudge X/Y/Z (`±1` or `±10` with `Shift`), snap with **`Move Here`**, rotate/flip **in place**, slice by layer (`All` / `Single` / `<= Y`), adjust **Alpha**, or switch between **`Blocks`** and **`Wire`**.
+
+![In-World 3D Hologram Preview & Control Panel](docs/images/schematic-viewer/02-hologram-preview-controls.png)
+
+#### Build In-World (`BUILD` or `//build [-as]`)
+Toggle **`-a`** (skip air blocks) and **`-s`** (select built area afterwards) if needed, then click **`BUILD`** (or run `//build`). Large builds run smoothly across server ticks, support **`//undo`**, and automatically close the preview once finished.
+
+![Built Schematic in World](docs/images/schematic-viewer/03-schematic-built.png)
 
 ---
 
 ### Workflow 2: Copy Any Section with the Wand & Reposition Visually
 
 #### Step 1 — Select with `//wand` & Copy (`Copy Wand` or `//copy`)
-Select two corners with the WorldEdit wand (`//wand`), then either click **`Copy Wand`** in the Schematic Browser (`Shift+V`) or run **`//copy`** / **`//cut`**. The copied area automatically activates as a live 3D preview.
+Select two corners with the WorldEdit wand (`//wand`), then click **`Copy Wand`** in the Schematic Browser (`Shift+V`) or run **`//copy`** / **`//cut`**. The copied area activates automatically as a live 3D preview.
 
-![Step 4 — Wand Selection and Copy Wand](docs/images/schematic-viewer/04-wand-copy-selection.png)
+![Wand Selection and Copy Wand](docs/images/schematic-viewer/04-wand-copy-selection.png)
 
 #### Step 2 — Move to Your New Location & Click `Move Here` (`V`)
-Fly or walk to where you want to place the copy, press **`V`**, and click **`Move Here`**. The hologram, displayed coordinates, and gold corner marker align directly to your current position, and you can fine-tune or rotate/flip in place.
+Fly or walk to where you want to place the copy, press **`V`**, and click **`Move Here`**. The hologram, displayed coordinates, and gold corner marker align directly to your current position.
 
-![Step 5 — Wand Copy Repositioned with Move Here](docs/images/schematic-viewer/05-wand-copy-move-here-preview.png)
+![Wand Copy Repositioned with Move Here](docs/images/schematic-viewer/05-wand-copy-move-here-preview.png)
 
 #### Step 3 — Click `BUILD` to Paste Exactly Where Previewed
 Click **`BUILD`** (or run `//build [-as]`) to paste the copied structure at the exact preview coordinates. Click **`X`** at any time to dismiss the preview cleanly.
 
-![Step 6 — Wand Copy Built at Exact Preview Position](docs/images/schematic-viewer/06-wand-copy-built.png)
+![Wand Copy Built at Exact Preview Position](docs/images/schematic-viewer/06-wand-copy-built.png)
 
 ---
 
@@ -72,11 +100,11 @@ Click **`BUILD`** (or run `//build [-as]`) to paste the copied structure at the 
 ### Keybinds
 | Keybind | Action |
 |---|---|
-| **`V`** | Open Preview Controls (when a preview/clipboard is active) or Schematic Browser |
-| **`Shift + V`** | Open Schematic Browser directly |
+| **`V`** | Open Preview Controls (when a preview/clipboard is active) or the unified 3-tab GUI |
+| **`Shift + V`** | Open the Schematic Browser directly |
 | *Toggle Preview* (unbound by default) | Show/hide the active hologram without clearing it (configurable in Minecraft Controls → *WorldEdit*) |
 
-### New Commands
+### Preview & Build Commands
 | Command | What it does |
 |---|---|
 | [`//preview`](docs/commands/preview.md) (`//prev`) | Toggle preview on/off, or open the browser when clipboard is empty |
@@ -87,20 +115,33 @@ Click **`BUILD`** (or run `//build [-as]`) to paste the copied structure at the 
 | `//preview on` / `//preview off` | Enable or dismiss the preview |
 | [`//build [-as]`](docs/commands/build.md) | Paste the clipboard at the active preview position (`-a` skip air, `-s` select result) |
 
-### Preview Configuration (`config/worldedit/worldedit.cfg`)
-All options under the `preview` category are reloadable with `/we reload`:
+### Configuration (`config/worldedit/worldedit.cfg`)
+All options under `preview` and `cui` are reloadable with `/we reload`:
 
+#### `preview`
 | Option | Default | Description |
 |---|---|---|
 | `autoPreviewOnLoad` | `true` | Automatically activate the 3D preview after `//schem load` |
 | `autoPreviewOnCopy` | `true` | Automatically activate the 3D preview after `//copy` or `//cut` |
-| `maxPreviewBlocks` | `33554432` | Maximum bounding-box volume (32M blocks) sent as full 3D blocks; larger schematics fall back to wireframe |
+| `maxPreviewBlocks` | `67108864` | Maximum **non-air** block count sent as full 3D blocks (`0` = unlimited, up to **1B** bounding-box volume via sparse sections); larger schematics fall back to wireframe |
 | `defaultOpacity` | `70` | Default hologram opacity percentage (`20`–`100`) |
 
-### Performance & Dedicated-Server Safety
-- **Large structures (`200×200×200+`):** zero-air allocation in `BlockArrayClipboard`, cache-sequential `SchematicReader`, off-thread snapshot building, rate-limited chunked Netty transfers (`WEPreview` v2), and chunked `16×16×16` OpenGL display lists with frustum culling.
-- **Modded block compatibility:** full EndlessIDs (24-bit block ID + 16-bit metadata) support, modded rotation hooks, and safe fallbacks around modded block render queries.
-- **Dedicated-server safe:** zero client/OpenGL references in server/common classes.
+#### `cui`
+| Option | Default | Description |
+|---|---|---|
+| `enableNativeCui` | `true` | Enable built-in blocky voxel 3D selection preview |
+| `autoHideIfExternalCui` | `true` | Auto-hide built-in selection preview when external WorldEditCUI is installed |
+| `liveCursorPreview` | `true` | Show live dynamic blocky preview while aiming before confirming the second wand click |
+| `defaultVisualStyle` | `2` | Default selection CUI style (`0` = Grid, `1` = Tint, `2` = Grid+Tint) |
+| `maxVoxelSurfaceBlocks` | `65536` | Maximum voxel surface cells emitted before coarse block stepping is used (`1024`–`262144`) |
+| `enableBrushPreview` | `true` | Enable live blocky voxel and ghost-block preview for bound brushes and `lrbuild` |
+| `defaultBrushVisualStyle` | `2` | Default brush preview style (`0` = Grid, `1` = Ghost, `2` = Ghost+Grid) |
+| `brushGhostOpacity` | `55` | Default opacity percentage (`15`–`95`) for translucent ghost blocks in the live brush preview |
+
+### Performance & Modded GTNH Compatibility
+- **Huge bases (`200×200×200` to `600×600×600+`):** sparse `16×16×16` section storage + Codec v2 (`WEPreview` v5) skips empty air sections completely in RAM, on the wire, and during meshing, supporting up to **1 billion** bounding-box volume and `32,768` non-empty sections.
+- **Cleaner in-world visuals:** real 3D block previews for `ClipboardBrush` (`PacketBrushClipboard`, up to `262,144` non-air blocks), per-side fallback textures (`block.getIcon(side, meta)`) for GTNH modded blocks whose custom renderer fails without a `TileEntity`, subtle `GHOST_GRID` outlines, and automatic hiding of Selection CUI over active schematic previews when not holding the wand.
+- **EndlessIDs & dedicated-server safe:** full 24-bit block ID + 16-bit metadata support, modded rotation hooks, and zero client/OpenGL references in server/common classes.
 
 ---
 
