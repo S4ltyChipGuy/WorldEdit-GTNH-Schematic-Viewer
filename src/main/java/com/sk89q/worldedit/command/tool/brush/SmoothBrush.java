@@ -41,6 +41,14 @@ public class SmoothBrush implements Brush {
         this.naturalOnly = naturalOnly;
     }
 
+    public int getIterations() {
+        return iterations;
+    }
+
+    public boolean isNaturalOnly() {
+        return naturalOnly;
+    }
+
     @Override
     public void build(EditSession editSession, Vector position, Pattern pattern, double size)
         throws MaxChangedBlocksException {

@@ -138,6 +138,15 @@ public class ForgeConfiguration extends LocalConfiguration {
         autoPreviewOnCopy = WorldEditConfig.Preview.autoPreviewOnCopy;
         maxPreviewBlocks = WorldEditConfig.Preview.maxPreviewBlocks;
         previewDefaultOpacity = WorldEditConfig.Preview.defaultOpacity;
+
+        enableNativeCui = WorldEditConfig.Cui.enableNativeCui;
+        autoHideIfExternalCui = WorldEditConfig.Cui.autoHideIfExternalCui;
+        liveCursorPreview = WorldEditConfig.Cui.liveCursorPreview;
+        defaultCuiVisualStyle = WorldEditConfig.Cui.defaultVisualStyle;
+        maxVoxelSurfaceBlocks = WorldEditConfig.Cui.maxVoxelSurfaceBlocks;
+        enableBrushPreview = WorldEditConfig.Cui.enableBrushPreview;
+        defaultBrushVisualStyle = WorldEditConfig.Cui.defaultBrushVisualStyle;
+        brushGhostOpacity = WorldEditConfig.Cui.brushGhostOpacity;
     }
 
     @Override

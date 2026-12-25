@@ -90,18 +90,18 @@ public final class BrushCommands {
     public static void register(CommandDispatcher<ICommandSender> dispatcher) {
         LiteralCommandNode<ICommandSender> sphere = Nodes.withFlags(literal("sphere", "Choose the sphere brush").executes(Nodes.USAGE)
                 .then(word("pattern")
-                        .executes(run("worldedit.brush.sphere", c -> sphereBrush(c.player(), c.session(), c.pattern("pattern"), 2, c.flag('h'))))
+                        .executes(run("worldedit.brush.sphere", c -> sphereBrush(c.player(), c.session(), c.pattern("pattern"), c.string("pattern"), 2, c.flag('h'))))
                         .then(decimal("radius")
-                                .executes(run("worldedit.brush.sphere", c -> sphereBrush(c.player(), c.session(), c.pattern("pattern"), c.decimal("radius"), c.flag('h')))))),
+                                .executes(run("worldedit.brush.sphere", c -> sphereBrush(c.player(), c.session(), c.pattern("pattern"), c.string("pattern"), c.decimal("radius"), c.flag('h')))))),
                 "h");
 
         LiteralCommandNode<ICommandSender> cylinder = Nodes.withFlags(literal("cylinder", "Choose the cylinder brush").executes(Nodes.USAGE)
                 .then(word("pattern")
-                        .executes(run("worldedit.brush.cylinder", c -> cylinderBrush(c.player(), c.session(), c.pattern("pattern"), 2, 1, c.flag('h'))))
+                        .executes(run("worldedit.brush.cylinder", c -> cylinderBrush(c.player(), c.session(), c.pattern("pattern"), c.string("pattern"), 2, 1, c.flag('h'))))
                         .then(decimal("radius")
-                                .executes(run("worldedit.brush.cylinder", c -> cylinderBrush(c.player(), c.session(), c.pattern("pattern"), c.decimal("radius"), 1, c.flag('h'))))
+                                .executes(run("worldedit.brush.cylinder", c -> cylinderBrush(c.player(), c.session(), c.pattern("pattern"), c.string("pattern"), c.decimal("radius"), 1, c.flag('h'))))
                                 .then(integer("height")
-                                        .executes(run("worldedit.brush.cylinder", c -> cylinderBrush(c.player(), c.session(), c.pattern("pattern"), c.decimal("radius"), c.integer("height"), c.flag('h'))))))),
+                                        .executes(run("worldedit.brush.cylinder", c -> cylinderBrush(c.player(), c.session(), c.pattern("pattern"), c.string("pattern"), c.decimal("radius"), c.integer("height"), c.flag('h'))))))),
                 "h");
 
         LiteralCommandNode<ICommandSender> clipboard = Nodes.withFlags(literal("clipboard", "Choose the clipboard brush")
@@ -139,21 +139,23 @@ public final class BrushCommands {
                 .then(word("shape", SHAPES).executes(Nodes.USAGE)
                         .then(decimal("size").executes(Nodes.USAGE)
                                 .then(word("pattern")
-                                        .executes(run("worldedit.brush.set", c ->
-                                                shaped(c, "worldedit.brush.set", new Apply(new ReplaceFunction(c.pattern("pattern")))))))))
+                                        .executes(run("worldedit.brush.set", c -> {
+                                            Pattern p = c.pattern("pattern");
+                                            shaped(c, "worldedit.brush.set", new Apply(new ReplaceFunction(p)), "Set", p, c.string("pattern"));
+                                        })))))
                 .build();
 
         // //brush apply <shape> <size> forest <tree> | item <item> | set <pattern>
         LiteralCommandNode<ICommandSender> apply = literal("apply", "Applies a function to every block").executes(Nodes.USAGE)
                 .then(word("shape", SHAPES).executes(Nodes.USAGE)
-                        .then(functions(decimal("size").executes(Nodes.USAGE), "worldedit.brush.apply", (c, function) -> new Apply(function))))
+                        .then(functions(decimal("size").executes(Nodes.USAGE), "worldedit.brush.apply", "Apply", (c, function) -> new Apply(function))))
                 .build();
 
         // //brush paint <shape> <size> <density> forest <tree> | item <item> | set <pattern>
         LiteralCommandNode<ICommandSender> paint = literal("paint", "Applies a function to surfaces").executes(Nodes.USAGE)
                 .then(word("shape", SHAPES).executes(Nodes.USAGE)
                         .then(decimal("size").executes(Nodes.USAGE)
-                                .then(functions(decimal("density").executes(Nodes.USAGE), "worldedit.brush.paint",
+                                .then(functions(decimal("density").executes(Nodes.USAGE), "worldedit.brush.paint", "Paint",
                                         (c, function) -> new Paint(function, c.decimal("density") / 100.0)))))
                 .build();
 
@@ -164,7 +166,7 @@ public final class BrushCommands {
                                 .then(decimal("density").executes(Nodes.USAGE)
                                         .then(word("tree")
                                                 .executes(run("worldedit.brush.forest", c ->
-                                                        shaped(c, "worldedit.brush.forest", new Paint(new TreeFunction(c.treeType("tree")), c.decimal("density") / 100.0))))))))
+                                                        shaped(c, "worldedit.brush.forest", new Paint(new TreeFunction(c.treeType("tree")), c.decimal("density") / 100.0), "Forest", null, null)))))))
                 .build();
 
         // //brush deform [-ro] <shape> <size> <expression>
@@ -175,8 +177,8 @@ public final class BrushCommands {
                                         .executes(run("worldedit.brush.deform", BrushCommands::deformBrush))))),
                 "ro");
 
-        LiteralCommandNode<ICommandSender> raise = fixedDeform("raise", "Raise one block", "y-=1", "worldedit.brush.raise");
-        LiteralCommandNode<ICommandSender> lower = fixedDeform("lower", "Lower one block", "y+=1", "worldedit.brush.lower");
+        LiteralCommandNode<ICommandSender> raise = fixedDeform("raise", "Raise one block", "y-=1", "worldedit.brush.raise", "Raise");
+        LiteralCommandNode<ICommandSender> lower = fixedDeform("lower", "Lower one block", "y+=1", "worldedit.brush.lower", "Lower");
         LiteralCommandNode<ICommandSender> material = ToolUtilCommands.materialNode();
 
         Nodes.register(dispatcher, literal("/brush", "Brushing commands").executes(Nodes.USAGE)
@@ -201,28 +203,31 @@ public final class BrushCommands {
                 "/br");
     }
 
-    private static LiteralCommandNode<ICommandSender> fixedDeform(String name, String description, String expression, String permission) {
+    private static LiteralCommandNode<ICommandSender> fixedDeform(String name, String description, String expression, String permission, String opLabel) {
         return literal(name, description).executes(Nodes.USAGE)
                 .then(word("shape", SHAPES).executes(Nodes.USAGE)
                         .then(decimal("size")
-                                .executes(run(permission, c -> shaped(c, permission, new Deform(expression, Mode.RAW_COORD))))))
+                                .executes(run(permission, c -> shaped(c, permission, new Deform(expression, Mode.RAW_COORD), opLabel, null, null)))))
                 .build();
     }
 
     /**
      * Adds the three kinds of block function a shaped brush can apply below {@code parent}.
      */
-    private static <T extends ArgumentBuilder<ICommandSender, T>> T functions(T parent, String permission, BrushFactory factory) {
+    private static <T extends ArgumentBuilder<ICommandSender, T>> T functions(T parent, String permission, String opLabel, BrushFactory factory) {
         return parent
                 .then(literal("forest").executes(Nodes.USAGE)
                         .then(word("tree")
-                                .executes(run(permission, c -> shaped(c, permission, factory.create(c, new TreeFunction(c.treeType("tree"))))))))
+                                .executes(run(permission, c -> shaped(c, permission, factory.create(c, new TreeFunction(c.treeType("tree"))), opLabel + " Forest", null, null)))))
                 .then(literal("item").executes(Nodes.USAGE)
                         .then(word("item")
-                                .executes(run(permission, c -> shaped(c, permission, factory.create(c, new ItemFunction(c.item("item"))))))))
+                                .executes(run(permission, c -> shaped(c, permission, factory.create(c, new ItemFunction(c.item("item"))), opLabel + " Item", null, null)))))
                 .then(literal("set").executes(Nodes.USAGE)
                         .then(word("pattern")
-                                .executes(run(permission, c -> shaped(c, permission, factory.create(c, new ReplaceFunction(c.pattern("pattern"))))))));
+                                .executes(run(permission, c -> {
+                                    Pattern p = c.pattern("pattern");
+                                    shaped(c, permission, factory.create(c, new ReplaceFunction(p)), opLabel, p, c.string("pattern"));
+                                }))));
     }
     // spotless:on
 
@@ -315,18 +320,23 @@ public final class BrushCommands {
      * Binds a brush that runs an operation in a shape, the common part of set, apply, paint, forest, deform, raise and
      * lower.
      */
-    private static void shaped(CommandCall call, String permission, Contextual<? extends Operation> factory)
-        throws Exception {
+    private static void shaped(CommandCall call, String permission, Contextual<? extends Operation> factory,
+        String opLabel, Pattern previewFill, String rawMaterial) throws Exception {
         Player player = call.player();
+        LocalSession session = call.session();
         RegionFactory regionFactory = regionFactory(call.string("shape"));
         int radius = (int) call.decimal("size");
 
         WorldEdit.getInstance()
             .checkMaxBrushRadius(radius);
-        BrushTool tool = call.session()
-            .getBrushTool(player.getItemInHand());
+        BrushTool tool = session.getBrushTool(player.getItemInHand());
         tool.setSize(radius);
+        tool.setOperationLabel(opLabel);
+        tool.setFill(previewFill);
+        tool.setMaterialLabel(rawMaterial);
         tool.setBrush(new OperationFactoryBrush(factory, regionFactory), permission);
+        WorldEdit.getInstance()
+            .notifyBrushesChanged(player, session);
 
         player.print("Set brush to " + factory);
     }
@@ -343,16 +353,18 @@ public final class BrushCommands {
         } else {
             deform.setMode(Mode.UNIT_CUBE);
         }
-        shaped(call, "worldedit.brush.deform", deform);
+        shaped(call, "worldedit.brush.deform", deform, "Deform", null, null);
     }
 
-    private static void sphereBrush(Player player, LocalSession session, Pattern fill, double radius, boolean hollow)
-        throws WorldEditException {
+    private static void sphereBrush(Player player, LocalSession session, Pattern fill, String rawPattern, double radius,
+        boolean hollow) throws WorldEditException {
         WorldEdit.getInstance()
             .checkMaxBrushRadius(radius);
 
         BrushTool tool = session.getBrushTool(player.getItemInHand());
         tool.setFill(fill);
+        tool.setMaterialLabel(rawPattern);
+        tool.setOperationLabel(null);
         tool.setSize(radius);
 
         if (hollow) {
@@ -360,12 +372,14 @@ public final class BrushCommands {
         } else {
             tool.setBrush(new SphereBrush(), "worldedit.brush.sphere");
         }
+        WorldEdit.getInstance()
+            .notifyBrushesChanged(player, session);
 
         player.print(String.format("Sphere brush shape equipped (%.0f).", radius));
     }
 
-    private static void cylinderBrush(Player player, LocalSession session, Pattern fill, double radius, int height,
-        boolean hollow) throws WorldEditException {
+    private static void cylinderBrush(Player player, LocalSession session, Pattern fill, String rawPattern,
+        double radius, int height, boolean hollow) throws WorldEditException {
         WorldEdit.getInstance()
             .checkMaxBrushRadius(radius);
         WorldEdit.getInstance()
@@ -373,6 +387,8 @@ public final class BrushCommands {
 
         BrushTool tool = session.getBrushTool(player.getItemInHand());
         tool.setFill(fill);
+        tool.setMaterialLabel(rawPattern);
+        tool.setOperationLabel(null);
         tool.setSize(radius);
 
         if (hollow) {
@@ -380,6 +396,8 @@ public final class BrushCommands {
         } else {
             tool.setBrush(new CylinderBrush(height), "worldedit.brush.cylinder");
         }
+        WorldEdit.getInstance()
+            .notifyBrushesChanged(player, session);
 
         player.print(String.format("Cylinder brush shape equipped (%.0f by %d).", radius, height));
     }
@@ -399,7 +417,11 @@ public final class BrushCommands {
             .checkMaxBrushRadius(size.getBlockZ());
 
         BrushTool tool = session.getBrushTool(player.getItemInHand());
+        tool.setOperationLabel(null);
+        tool.setMaterialLabel(null);
         tool.setBrush(new ClipboardBrush(holder, ignoreAir, usingOrigin), "worldedit.brush.clipboard");
+        WorldEdit.getInstance()
+            .notifyBrushesChanged(player, session);
 
         player.print("Clipboard brush shape equipped.");
     }
@@ -412,7 +434,11 @@ public final class BrushCommands {
 
         BrushTool tool = session.getBrushTool(player.getItemInHand());
         tool.setSize(radius);
+        tool.setOperationLabel(null);
+        tool.setMaterialLabel(null);
         tool.setBrush(new SmoothBrush(iterations, naturalBlocksOnly), "worldedit.brush.smooth");
+        WorldEdit.getInstance()
+            .notifyBrushesChanged(player, session);
 
         player.print(
             String.format(
@@ -430,9 +456,14 @@ public final class BrushCommands {
         BrushTool tool = session.getBrushTool(player.getItemInHand());
         Pattern fill = new BlockPattern(new BaseBlock(0));
         tool.setFill(fill);
+        tool.setOperationLabel("Extinguish");
+        tool.setMaterialLabel("air");
         tool.setSize(radius);
         tool.setMask(new BlockMask(editSession, new BaseBlock(BlockID.FIRE)));
+        tool.setMaskLabel("fire");
         tool.setBrush(new SphereBrush(), "worldedit.brush.ex");
+        WorldEdit.getInstance()
+            .notifyBrushesChanged(player, session);
 
         player.print(String.format("Extinguisher equipped (%.0f).", radius));
     }
@@ -444,7 +475,11 @@ public final class BrushCommands {
 
         BrushTool tool = session.getBrushTool(player.getItemInHand());
         tool.setSize(radius);
+        tool.setOperationLabel(null);
+        tool.setMaterialLabel(null);
         tool.setBrush(new GravityBrush(fromMaxY), "worldedit.brush.gravity");
+        WorldEdit.getInstance()
+            .notifyBrushesChanged(player, session);
 
         player.print(String.format("Gravity brush equipped (%.0f).", radius));
     }
@@ -471,7 +506,11 @@ public final class BrushCommands {
 
         BrushTool tool = session.getBrushTool(player.getItemInHand());
         tool.setSize(radius);
+        tool.setOperationLabel(null);
+        tool.setMaterialLabel(null);
         tool.setBrush(new ButcherBrush(flags), "worldedit.brush.butcher");
+        WorldEdit.getInstance()
+            .notifyBrushesChanged(player, session);
 
         player.print(String.format("Butcher brush equipped (%.0f).", radius));
     }

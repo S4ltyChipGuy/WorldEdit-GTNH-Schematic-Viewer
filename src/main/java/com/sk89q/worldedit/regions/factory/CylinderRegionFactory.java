@@ -29,6 +29,10 @@ public class CylinderRegionFactory implements RegionFactory {
         this.height = height;
     }
 
+    public double getHeight() {
+        return height;
+    }
+
     @Override
     public Region createCenteredAt(Vector position, double size) {
         return new CylinderRegion(

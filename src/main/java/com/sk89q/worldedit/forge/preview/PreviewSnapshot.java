@@ -51,6 +51,11 @@ import com.sk89q.worldedit.world.registry.WorldData;
  */
 public final class PreviewSnapshot {
 
+    public static final long SPARSE_VOLUME_THRESHOLD = 2_000_000L;
+    public static final long MAX_SPARSE_VOLUME = 1_000_000_000L;
+    public static final int MAX_SPARSE_NON_EMPTY_SECTIONS = 32_768;
+    public static final int SECTION_VOLUME = 4096;
+
     private final String name;
     private final String transformSummary;
     private final int revision;
@@ -72,11 +77,54 @@ public final class PreviewSnapshot {
     private final short[] shortIndices;
     @Nullable
     private final int[] intIndices;
+    private final boolean sparse;
+    private final int secX;
+    private final int secY;
+    private final int secZ;
+    @Nullable
+    private final short[][] sparseShortSections;
+    @Nullable
+    private final int[][] sparseIntSections;
+    private final int nonEmptySectionCount;
 
     PreviewSnapshot(String name, String transformSummary, int revision, int dimensionId, int minRelX, int minRelY,
         int minRelZ, int sizeX, int sizeY, int sizeZ, int anchorX, int anchorY, int anchorZ, int nonAirBlockCount,
         boolean blocksIncluded, int[] paletteBlockIds, int[] paletteBlockData, @Nullable short[] shortIndices,
         @Nullable int[] intIndices) {
+        this(
+            name,
+            transformSummary,
+            revision,
+            dimensionId,
+            minRelX,
+            minRelY,
+            minRelZ,
+            sizeX,
+            sizeY,
+            sizeZ,
+            anchorX,
+            anchorY,
+            anchorZ,
+            nonAirBlockCount,
+            blocksIncluded,
+            paletteBlockIds,
+            paletteBlockData,
+            shortIndices,
+            intIndices,
+            false,
+            (Math.max(1, sizeX) + 15) >> 4,
+            (Math.max(1, sizeY) + 15) >> 4,
+            (Math.max(1, sizeZ) + 15) >> 4,
+            null,
+            null,
+            0);
+    }
+
+    PreviewSnapshot(String name, String transformSummary, int revision, int dimensionId, int minRelX, int minRelY,
+        int minRelZ, int sizeX, int sizeY, int sizeZ, int anchorX, int anchorY, int anchorZ, int nonAirBlockCount,
+        boolean blocksIncluded, int[] paletteBlockIds, int[] paletteBlockData, @Nullable short[] shortIndices,
+        @Nullable int[] intIndices, boolean sparse, int secX, int secY, int secZ,
+        @Nullable short[][] sparseShortSections, @Nullable int[][] sparseIntSections, int nonEmptySectionCount) {
         this.name = checkNotNull(name);
         this.transformSummary = checkNotNull(transformSummary);
         this.revision = revision;
@@ -96,6 +144,13 @@ public final class PreviewSnapshot {
         this.paletteBlockData = checkNotNull(paletteBlockData);
         this.shortIndices = shortIndices;
         this.intIndices = intIndices;
+        this.sparse = sparse;
+        this.secX = secX;
+        this.secY = secY;
+        this.secZ = secZ;
+        this.sparseShortSections = sparseShortSections;
+        this.sparseIntSections = sparseIntSections;
+        this.nonEmptySectionCount = nonEmptySectionCount;
     }
 
     public String getName() {
@@ -170,6 +225,53 @@ public final class PreviewSnapshot {
         return blocksIncluded;
     }
 
+    public boolean isSparse() {
+        return sparse;
+    }
+
+    public int getSectionCountX() {
+        return secX;
+    }
+
+    public int getSectionCountY() {
+        return secY;
+    }
+
+    public int getSectionCountZ() {
+        return secZ;
+    }
+
+    public int getNonEmptySectionCount() {
+        return nonEmptySectionCount;
+    }
+
+    public boolean hasNonEmptySection(int sxi, int syi, int szi) {
+        if (!blocksIncluded || sxi < 0 || syi < 0 || szi < 0 || sxi >= secX || syi >= secY || szi >= secZ) {
+            return false;
+        }
+        if (!sparse) {
+            return true;
+        }
+        int secIdx = (syi * secZ + szi) * secX + sxi;
+        if (sparseShortSections != null) {
+            return sparseShortSections[secIdx] != null;
+        }
+        if (sparseIntSections != null) {
+            return sparseIntSections[secIdx] != null;
+        }
+        return false;
+    }
+
+    @Nullable
+    short[][] getSparseShortSections() {
+        return sparseShortSections;
+    }
+
+    @Nullable
+    int[][] getSparseIntSections() {
+        return sparseIntSections;
+    }
+
     public int getPaletteSize() {
         return paletteBlockIds.length;
     }
@@ -194,6 +296,19 @@ public final class PreviewSnapshot {
         if (!blocksIncluded || lx < 0 || ly < 0 || lz < 0 || lx >= sizeX || ly >= sizeY || lz >= sizeZ) {
             return 0;
         }
+        if (sparse) {
+            int secIdx = ((ly >> 4) * secZ + (lz >> 4)) * secX + (lx >> 4);
+            int inSec = ((ly & 15) << 8) | ((lz & 15) << 4) | (lx & 15);
+            if (sparseShortSections != null) {
+                short[] sec = sparseShortSections[secIdx];
+                return sec != null ? (sec[inSec] & 0xFFFF) : 0;
+            }
+            if (sparseIntSections != null) {
+                int[] sec = sparseIntSections[secIdx];
+                return sec != null ? sec[inSec] : 0;
+            }
+            return 0;
+        }
         int idx = indexOf(lx, ly, lz);
         if (shortIndices != null) {
             return shortIndices[idx] & 0xFFFF;
@@ -211,6 +326,14 @@ public final class PreviewSnapshot {
     public int getPaletteIndexLinear(int linearIndex) {
         if (!blocksIncluded) {
             return 0;
+        }
+        if (sparse) {
+            int plane = sizeX * sizeZ;
+            int ly = linearIndex / plane;
+            int rem = linearIndex - ly * plane;
+            int lz = rem / sizeX;
+            int lx = rem - lz * sizeX;
+            return getPaletteIndex(lx, ly, lz);
         }
         if (shortIndices != null) {
             return shortIndices[linearIndex] & 0xFFFF;
@@ -249,7 +372,14 @@ public final class PreviewSnapshot {
             paletteBlockIds,
             paletteBlockData,
             shortIndices,
-            intIndices);
+            intIndices,
+            sparse,
+            secX,
+            secY,
+            secZ,
+            sparseShortSections,
+            sparseIntSections,
+            nonEmptySectionCount);
     }
 
     /**
@@ -315,11 +445,12 @@ public final class PreviewSnapshot {
         int az = anchor.getBlockZ();
 
         long areaXZ = (long) sizeX * (long) sizeZ;
-        boolean fits = maxBlocks > 0 && areaXZ <= Integer.MAX_VALUE
-            && areaXZ * (long) sizeY <= Math.min((long) maxBlocks, (long) Integer.MAX_VALUE);
+        long volume = (areaXZ > MAX_SPARSE_VOLUME || sizeY > MAX_SPARSE_VOLUME / Math.max(1L, areaXZ)) ? Long.MAX_VALUE
+            : areaXZ * (long) sizeY;
+        boolean fitsVolume = volume <= MAX_SPARSE_VOLUME;
 
-        if (!fits) {
-            return new PreviewSnapshot(
+        if (!fitsVolume) {
+            return wireframeOnly(
                 resolvedName,
                 summary,
                 revision,
@@ -333,22 +464,34 @@ public final class PreviewSnapshot {
                 ax,
                 ay,
                 az,
-                0,
-                false,
-                new int[] { 0 },
-                new int[] { 0 },
-                null,
-                null);
+                0);
         }
 
-        int total = (int) (areaXZ * (long) sizeY);
+        boolean useSparse = volume > SPARSE_VOLUME_THRESHOLD || volume > Integer.MAX_VALUE;
+        int totalDense = useSparse ? 0 : (int) volume;
+        int secX = (sizeX + 15) >> 4;
+        int secY = (sizeY + 15) >> 4;
+        int secZ = (sizeZ + 15) >> 4;
         boolean identity = transform.isIdentity();
         boolean isAffine = !identity && (transform instanceof AffineTransform);
         BlockRegistry registry = worldData.getBlockRegistry();
         BlockTransformHook hook = worldData.getBlockTransformHook();
 
-        PaletteBuilder palette = new PaletteBuilder(total, identity, transform, registry, hook);
+        PaletteBuilder palette = new PaletteBuilder(
+            useSparse,
+            totalDense,
+            sizeX,
+            sizeZ,
+            secX,
+            secY,
+            secZ,
+            maxBlocks,
+            identity,
+            transform,
+            registry,
+            hook);
 
+        boolean overflowed = false;
         if (clipboard instanceof BlockArrayClipboard) {
             BlockArrayClipboard arrayClipboard = (BlockArrayClipboard) clipboard;
             int minX = min.getBlockX();
@@ -380,7 +523,7 @@ public final class PreviewSnapshot {
                 m23 = c[11];
             }
 
-            for (int x = 0; x < dimX; x++) {
+            outer: for (int x = 0; x < dimX; x++) {
                 if (cancelled != null && cancelled.getAsBoolean()) {
                     return null;
                 }
@@ -398,13 +541,10 @@ public final class PreviewSnapshot {
                     }
 
                     double bx = 0, by = 0, bz = 0;
-                    int idRowBase = 0;
                     if (isAffine) {
                         bx = dx * m00 + dy * m01 + m03;
                         by = dx * m10 + dy * m11 + m13;
                         bz = dx * m20 + dy * m21 + m23;
-                    } else if (identity) {
-                        idRowBase = idLy * sizeZ * sizeX + idLx;
                     }
 
                     for (int z = 0; z < dimZ; z++) {
@@ -417,30 +557,34 @@ public final class PreviewSnapshot {
                             continue;
                         }
 
+                        int lx, ly, lz;
                         if (identity) {
-                            int lz = (int) Math.round((minZ + z) - originZ) - minRelZ;
+                            lx = idLx;
+                            ly = idLy;
+                            lz = (int) Math.round((minZ + z) - originZ) - minRelZ;
                             if (lz < 0 || lz >= sizeZ) {
                                 continue;
                             }
-                            palette.put(idRowBase + lz * sizeX, pIdx);
                         } else if (isAffine) {
                             double dz = (minZ + z) - originZ;
-                            int lx = (int) Math.round(bx + dz * m02) - minRelX;
-                            int ly = (int) Math.round(by + dz * m12) - minRelY;
-                            int lz = (int) Math.round(bz + dz * m22) - minRelZ;
+                            lx = (int) Math.round(bx + dz * m02) - minRelX;
+                            ly = (int) Math.round(by + dz * m12) - minRelY;
+                            lz = (int) Math.round(bz + dz * m22) - minRelZ;
                             if (lx < 0 || ly < 0 || lz < 0 || lx >= sizeX || ly >= sizeY || lz >= sizeZ) {
                                 continue;
                             }
-                            palette.put((ly * sizeZ + lz) * sizeX + lx, pIdx);
                         } else {
                             Vector rel = transform.apply(new Vector(dx, dy, (minZ + z) - originZ));
-                            int lx = rel.getBlockX() - minRelX;
-                            int ly = rel.getBlockY() - minRelY;
-                            int lz = rel.getBlockZ() - minRelZ;
+                            lx = rel.getBlockX() - minRelX;
+                            ly = rel.getBlockY() - minRelY;
+                            lz = rel.getBlockZ() - minRelZ;
                             if (lx < 0 || ly < 0 || lz < 0 || lx >= sizeX || ly >= sizeY || lz >= sizeZ) {
                                 continue;
                             }
-                            palette.put((ly * sizeZ + lz) * sizeX + lx, pIdx);
+                        }
+                        if (!palette.put(lx, ly, lz, pIdx)) {
+                            overflowed = true;
+                            break outer;
                         }
                     }
                 }
@@ -467,8 +611,29 @@ public final class PreviewSnapshot {
                 if (lx < 0 || ly < 0 || lz < 0 || lx >= sizeX || ly >= sizeY || lz >= sizeZ) {
                     continue;
                 }
-                palette.put((ly * sizeZ + lz) * sizeX + lx, pIdx);
+                if (!palette.put(lx, ly, lz, pIdx)) {
+                    overflowed = true;
+                    break;
+                }
             }
+        }
+
+        if (overflowed) {
+            return wireframeOnly(
+                resolvedName,
+                summary,
+                revision,
+                dimensionId,
+                minRelX,
+                minRelY,
+                minRelZ,
+                sizeX,
+                sizeY,
+                sizeZ,
+                ax,
+                ay,
+                az,
+                palette.nonAir);
         }
 
         int palSize = palette.palIds.size();
@@ -498,12 +663,49 @@ public final class PreviewSnapshot {
             finalIds,
             finalData,
             palette.shortIdx,
-            palette.intIdx);
+            palette.intIdx,
+            useSparse,
+            secX,
+            secY,
+            secZ,
+            palette.sparseShort,
+            palette.sparseInt,
+            palette.nonEmptySections);
+    }
+
+    private static PreviewSnapshot wireframeOnly(String name, String summary, int revision, int dimensionId,
+        int minRelX, int minRelY, int minRelZ, int sizeX, int sizeY, int sizeZ, int ax, int ay, int az, int nonAir) {
+        return new PreviewSnapshot(
+            name,
+            summary,
+            revision,
+            dimensionId,
+            minRelX,
+            minRelY,
+            minRelZ,
+            sizeX,
+            sizeY,
+            sizeZ,
+            ax,
+            ay,
+            az,
+            nonAir,
+            false,
+            new int[] { 0 },
+            new int[] { 0 },
+            null,
+            null);
     }
 
     private static final class PaletteBuilder {
 
+        private final boolean sparse;
         private final int total;
+        private final int sizeX;
+        private final int sizeZ;
+        private final int secX;
+        private final int secZ;
+        private final int maxNonAirBlocks;
         private final boolean identity;
         private final Transform transform;
         @Nullable
@@ -518,18 +720,36 @@ public final class PreviewSnapshot {
 
         private long lastRawKey = Long.MIN_VALUE;
         private int lastRawPIdx = 0;
+        @Nullable
         private short[] shortIdx;
+        @Nullable
         private int[] intIdx;
+        @Nullable
+        private short[][] sparseShort;
+        @Nullable
+        private int[][] sparseInt;
         private int nonAir = 0;
+        private int nonEmptySections = 0;
 
-        PaletteBuilder(int total, boolean identity, Transform transform, @Nullable BlockRegistry registry,
+        PaletteBuilder(boolean sparse, int total, int sizeX, int sizeZ, int secX, int secY, int secZ,
+            int maxNonAirBlocks, boolean identity, Transform transform, @Nullable BlockRegistry registry,
             @Nullable BlockTransformHook hook) {
+            this.sparse = sparse;
             this.total = total;
+            this.sizeX = sizeX;
+            this.sizeZ = sizeZ;
+            this.secX = secX;
+            this.secZ = secZ;
+            this.maxNonAirBlocks = maxNonAirBlocks;
             this.identity = identity;
             this.transform = transform;
             this.registry = registry;
             this.hook = hook;
-            this.shortIdx = new short[total];
+            if (sparse) {
+                this.sparseShort = new short[secX * secY * secZ][];
+            } else {
+                this.shortIdx = new short[total];
+            }
             this.palIds.add(0);
             this.palData.add(0);
             this.paletteMap.put(0L, 0);
@@ -605,28 +825,92 @@ public final class PreviewSnapshot {
             palData.add(data);
             paletteMap.put(key, pIdx);
 
-            if (shortIdx != null && pIdx > 65535) {
-                intIdx = new int[total];
-                for (int i = 0; i < total; i++) {
-                    intIdx[i] = shortIdx[i] & 0xFFFF;
+            if (pIdx > 65535) {
+                if (sparse && sparseShort != null) {
+                    sparseInt = new int[sparseShort.length][];
+                    for (int s = 0; s < sparseShort.length; s++) {
+                        short[] oldSec = sparseShort[s];
+                        if (oldSec != null) {
+                            int[] newSec = new int[SECTION_VOLUME];
+                            for (int i = 0; i < SECTION_VOLUME; i++) {
+                                newSec[i] = oldSec[i] & 0xFFFF;
+                            }
+                            sparseInt[s] = newSec;
+                        }
+                    }
+                    sparseShort = null;
+                } else if (!sparse && shortIdx != null) {
+                    intIdx = new int[total];
+                    for (int i = 0; i < total; i++) {
+                        intIdx[i] = shortIdx[i] & 0xFFFF;
+                    }
+                    shortIdx = null;
                 }
-                shortIdx = null;
             }
             return pIdx;
         }
 
-        void put(int gridIdx, int pIdx) {
+        boolean put(int lx, int ly, int lz, int pIdx) {
+            if (sparse) {
+                int secIdx = ((ly >> 4) * secZ + (lz >> 4)) * secX + (lx >> 4);
+                int inSec = ((ly & 15) << 8) | ((lz & 15) << 4) | (lx & 15);
+                if (sparseShort != null) {
+                    short[] sec = sparseShort[secIdx];
+                    if (sec == null) {
+                        if (nonEmptySections >= MAX_SPARSE_NON_EMPTY_SECTIONS) {
+                            return false;
+                        }
+                        sec = new short[SECTION_VOLUME];
+                        sparseShort[secIdx] = sec;
+                        nonEmptySections++;
+                    }
+                    if ((sec[inSec] & 0xFFFF) == 0) {
+                        if (maxNonAirBlocks > 0 && nonAir >= maxNonAirBlocks) {
+                            return false;
+                        }
+                        nonAir++;
+                    }
+                    sec[inSec] = (short) pIdx;
+                } else {
+                    int[] sec = sparseInt[secIdx];
+                    if (sec == null) {
+                        if (nonEmptySections >= MAX_SPARSE_NON_EMPTY_SECTIONS) {
+                            return false;
+                        }
+                        sec = new int[SECTION_VOLUME];
+                        sparseInt[secIdx] = sec;
+                        nonEmptySections++;
+                    }
+                    if (sec[inSec] == 0) {
+                        if (maxNonAirBlocks > 0 && nonAir >= maxNonAirBlocks) {
+                            return false;
+                        }
+                        nonAir++;
+                    }
+                    sec[inSec] = pIdx;
+                }
+                return true;
+            }
+
+            int gridIdx = (ly * sizeZ + lz) * sizeX + lx;
             if (shortIdx != null) {
                 if ((shortIdx[gridIdx] & 0xFFFF) == 0) {
+                    if (maxNonAirBlocks > 0 && nonAir >= maxNonAirBlocks) {
+                        return false;
+                    }
                     nonAir++;
                 }
                 shortIdx[gridIdx] = (short) pIdx;
             } else {
                 if (intIdx[gridIdx] == 0) {
+                    if (maxNonAirBlocks > 0 && nonAir >= maxNonAirBlocks) {
+                        return false;
+                    }
                     nonAir++;
                 }
                 intIdx[gridIdx] = pIdx;
             }
+            return true;
         }
     }
 
@@ -641,6 +925,10 @@ public final class PreviewSnapshot {
             + sizeZ
             + ", nonAir="
             + nonAirBlockCount
+            + ", sparse="
+            + sparse
+            + ", sections="
+            + nonEmptySectionCount
             + ", blocksIncluded="
             + blocksIncluded
             + ", palette="

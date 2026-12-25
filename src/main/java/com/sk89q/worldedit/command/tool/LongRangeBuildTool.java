@@ -41,6 +41,14 @@ public class LongRangeBuildTool extends BrushTool implements DoubleActionTraceTo
         this.secondary = secondary;
     }
 
+    public BaseBlock getPrimaryBlock() {
+        return primary;
+    }
+
+    public BaseBlock getSecondaryBlock() {
+        return secondary;
+    }
+
     @Override
     public boolean canUse(Actor player) {
         return player.hasPermission("worldedit.tool.lrbuild");

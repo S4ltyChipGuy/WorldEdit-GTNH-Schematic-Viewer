@@ -35,6 +35,10 @@ public class GravityBrush implements Brush {
         this.fullHeight = fullHeight;
     }
 
+    public boolean isFullHeight() {
+        return fullHeight;
+    }
+
     @Override
     public void build(EditSession editSession, Vector position, Pattern pattern, double size)
         throws MaxChangedBlocksException {

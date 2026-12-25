@@ -48,6 +48,12 @@ public class BrushTool implements TraceTool {
     private Pattern material;
     private double size = 1;
     private String permission;
+    @Nullable
+    private String operationLabel;
+    @Nullable
+    private String materialLabel;
+    @Nullable
+    private String maskLabel;
 
     /**
      * Construct the tool.
@@ -155,6 +161,33 @@ public class BrushTool implements TraceTool {
      */
     public void setRange(int range) {
         this.range = range;
+    }
+
+    @Nullable
+    public String getOperationLabel() {
+        return operationLabel;
+    }
+
+    public void setOperationLabel(@Nullable String operationLabel) {
+        this.operationLabel = operationLabel;
+    }
+
+    @Nullable
+    public String getMaterialLabel() {
+        return materialLabel;
+    }
+
+    public void setMaterialLabel(@Nullable String materialLabel) {
+        this.materialLabel = materialLabel;
+    }
+
+    @Nullable
+    public String getMaskLabel() {
+        return maskLabel;
+    }
+
+    public void setMaskLabel(@Nullable String maskLabel) {
+        this.maskLabel = maskLabel;
     }
 
     @Override

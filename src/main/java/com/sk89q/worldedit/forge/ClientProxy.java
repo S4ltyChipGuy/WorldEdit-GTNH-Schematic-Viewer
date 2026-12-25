@@ -18,12 +18,19 @@ package com.sk89q.worldedit.forge;
 
 import net.minecraftforge.common.MinecraftForge;
 
+import com.sk89q.worldedit.forge.preview.client.BrushRenderer;
+import com.sk89q.worldedit.forge.preview.client.ClientBrushManager;
 import com.sk89q.worldedit.forge.preview.client.ClientPreviewManager;
+import com.sk89q.worldedit.forge.preview.client.ClientSelectionManager;
 import com.sk89q.worldedit.forge.preview.client.PreviewRenderer;
+import com.sk89q.worldedit.forge.preview.client.SelectionRenderer;
+import com.sk89q.worldedit.forge.preview.net.PacketBrushClipboard;
+import com.sk89q.worldedit.forge.preview.net.PacketBrushSync;
 import com.sk89q.worldedit.forge.preview.net.PacketOpenPreviewGui;
 import com.sk89q.worldedit.forge.preview.net.PacketPreviewAnchor;
 import com.sk89q.worldedit.forge.preview.net.PacketPreviewChunk;
 import com.sk89q.worldedit.forge.preview.net.PacketSchematicList;
+import com.sk89q.worldedit.forge.preview.net.PacketSelectionSync;
 
 import cpw.mods.fml.common.FMLCommonHandler;
 
@@ -38,7 +45,15 @@ public class ClientProxy extends CommonProxy {
         FMLCommonHandler.instance()
             .bus()
             .register(ClientPreviewManager.getInstance());
+        FMLCommonHandler.instance()
+            .bus()
+            .register(ClientSelectionManager.getInstance());
+        FMLCommonHandler.instance()
+            .bus()
+            .register(ClientBrushManager.getInstance());
         MinecraftForge.EVENT_BUS.register(new PreviewRenderer());
+        MinecraftForge.EVENT_BUS.register(new SelectionRenderer());
+        MinecraftForge.EVENT_BUS.register(new BrushRenderer());
     }
 
     @Override
@@ -63,6 +78,24 @@ public class ClientProxy extends CommonProxy {
     public void onOpenPreviewGuiPacket(PacketOpenPreviewGui packet) {
         ClientPreviewManager.getInstance()
             .handleOpenGui(packet.getGuiMode());
+    }
+
+    @Override
+    public void onSelectionSyncPacket(PacketSelectionSync packet) {
+        ClientSelectionManager.getInstance()
+            .handleSelectionSync(packet);
+    }
+
+    @Override
+    public void onBrushSyncPacket(PacketBrushSync packet) {
+        ClientBrushManager.getInstance()
+            .handleBrushSync(packet);
+    }
+
+    @Override
+    public void onBrushClipboardPacket(PacketBrushClipboard packet) {
+        ClientBrushManager.getInstance()
+            .handleBrushClipboard(packet);
     }
 
 }

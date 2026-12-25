@@ -121,6 +121,8 @@ public final class ToolCommands {
         Player player = call.player();
         call.session()
             .setTool(player.getItemInHand(), tool);
+        call.worldEdit()
+            .notifyBrushesChanged(player, call.session());
         player.print(message + " bound to " + ItemType.toHeldName(player.getItemInHand()) + ".");
     }
 
@@ -128,6 +130,8 @@ public final class ToolCommands {
         Player player = call.player();
         call.session()
             .setTool(player.getItemInHand(), null);
+        call.worldEdit()
+            .notifyBrushesChanged(player, call.session());
         player.print("Tool unbound from your current item.");
     }
 
@@ -182,6 +186,8 @@ public final class ToolCommands {
         BaseBlock secondary = CommandInput.block(player, call.string("leftclick"), false, false);
         BaseBlock primary = CommandInput.block(player, call.string("rightclick"), false, false);
         session.setTool(player.getItemInHand(), new LongRangeBuildTool(primary, secondary));
+        call.worldEdit()
+            .notifyBrushesChanged(player, session);
         player.print("Long-range building tool bound to " + ItemType.toHeldName(player.getItemInHand()) + ".");
         player.print(
             "Left-click set to " + ItemType.toName(secondary.getType())

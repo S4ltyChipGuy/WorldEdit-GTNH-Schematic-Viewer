@@ -36,6 +36,14 @@ public class OperationFactoryBrush implements Brush {
         this.regionFactory = regionFactory;
     }
 
+    public Contextual<? extends Operation> getOperationFactory() {
+        return operationFactory;
+    }
+
+    public RegionFactory getRegionFactory() {
+        return regionFactory;
+    }
+
     @Override
     public void build(EditSession editSession, Vector position, Pattern pattern, double size)
         throws MaxChangedBlocksException {

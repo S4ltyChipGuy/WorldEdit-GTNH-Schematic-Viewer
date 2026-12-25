@@ -204,7 +204,7 @@ public class HistoryCommands {
     /**
      * @param other the name of another player whose history to undo, or null for your own
      */
-    void undo(Player player, LocalSession session, int requestedTimes, @Nullable String other)
+    public void undo(Player player, LocalSession session, int requestedTimes, @Nullable String other)
         throws WorldEditException {
         if (historyBusy(player, session)) {
             return;

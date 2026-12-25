@@ -26,6 +26,8 @@ public class GuiHandler implements IGuiHandler {
     public static final int REFERENCE_ID = 0;
     public static final int SCHEMATIC_BROWSER_ID = 1;
     public static final int SCHEMATIC_CONTROL_ID = 2;
+    public static final int SHAPE_SELECTION_ID = 3;
+    public static final int BRUSH_CONTROL_ID = 4;
 
     @Override
     public Object getServerGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
@@ -41,6 +43,10 @@ public class GuiHandler implements IGuiHandler {
                 return new GuiSchematicBrowser();
             case SCHEMATIC_CONTROL_ID:
                 return new GuiSchematicControl();
+            case SHAPE_SELECTION_ID:
+                return new GuiShapeSelection();
+            case BRUSH_CONTROL_ID:
+                return new GuiBrushControl();
         }
 
         return null;

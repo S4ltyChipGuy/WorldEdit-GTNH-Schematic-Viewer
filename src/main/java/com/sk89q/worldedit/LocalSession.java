@@ -19,6 +19,7 @@ package com.sk89q.worldedit;
 import static com.google.common.base.Preconditions.checkNotNull;
 
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.Map;
@@ -759,6 +760,13 @@ public class LocalSession {
     }
 
     /**
+     * Get an unmodifiable view of all items currently bound to tools or brushes.
+     */
+    public Map<Integer, Tool> getBoundTools() {
+        return Collections.unmodifiableMap(tools);
+    }
+
+    /**
      * Dispatch a CUI event but only if the actor has CUI support.
      *
      * @param actor the actor
@@ -768,6 +776,7 @@ public class LocalSession {
         checkNotNull(actor);
         checkNotNull(event);
 
+        notifyNativeSelectionSync(actor);
         if (hasCUISupport) {
             actor.dispatchCUIEvent(event);
         }
@@ -792,6 +801,7 @@ public class LocalSession {
     public void dispatchCUISelection(Actor actor) {
         checkNotNull(actor);
 
+        notifyNativeSelectionSync(actor);
         if (!hasCUISupport) {
             return;
         }
@@ -818,6 +828,7 @@ public class LocalSession {
     public void describeCUI(Actor actor) {
         checkNotNull(actor);
 
+        notifyNativeSelectionSync(actor);
         if (!hasCUISupport) {
             return;
         }
@@ -831,6 +842,13 @@ public class LocalSession {
                 tempSel.describeCUI(this, actor);
             }
 
+        }
+    }
+
+    private void notifyNativeSelectionSync(Actor actor) {
+        WorldEdit we = WorldEdit.getInstance();
+        if (we != null) {
+            we.notifySelectionChanged(actor, this);
         }
     }
 

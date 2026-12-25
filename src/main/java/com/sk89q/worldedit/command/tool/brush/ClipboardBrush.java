@@ -38,6 +38,18 @@ public class ClipboardBrush implements Brush {
         this.usingOrigin = usingOrigin;
     }
 
+    public ClipboardHolder getClipboardHolder() {
+        return holder;
+    }
+
+    public boolean isIgnoreAirBlocks() {
+        return ignoreAirBlocks;
+    }
+
+    public boolean isUsingOrigin() {
+        return usingOrigin;
+    }
+
     @Override
     public void build(EditSession editSession, Vector position, Pattern pattern, double size)
         throws MaxChangedBlocksException {

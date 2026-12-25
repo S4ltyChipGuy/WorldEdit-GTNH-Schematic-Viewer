@@ -22,6 +22,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
+import javax.annotation.Nullable;
+
 import com.sk89q.worldedit.Vector;
 import com.sk89q.worldedit.blocks.BaseBlock;
 
@@ -49,6 +51,27 @@ public class RandomPattern extends AbstractPattern {
         checkNotNull(pattern);
         patterns.add(new Chance(pattern, chance));
         max += chance;
+    }
+
+    @Nullable
+    public BaseBlock getDominantBlock() {
+        Chance best = null;
+        for (Chance chance : patterns) {
+            if (best == null || chance.getChance() > best.getChance()) {
+                best = chance;
+            }
+        }
+        if (best == null) {
+            return null;
+        }
+        Pattern p = best.getPattern();
+        if (p instanceof BlockPattern) {
+            return ((BlockPattern) p).getBlock();
+        }
+        if (p instanceof RandomPattern) {
+            return ((RandomPattern) p).getDominantBlock();
+        }
+        return p.apply(Vector.ZERO);
     }
 
     @Override

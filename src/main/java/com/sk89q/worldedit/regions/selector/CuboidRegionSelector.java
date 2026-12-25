@@ -201,6 +201,16 @@ public class CuboidRegionSelector implements RegionSelector, CUIRegion {
         return position1;
     }
 
+    @Nullable
+    public BlockVector getPosition1() {
+        return position1;
+    }
+
+    @Nullable
+    public BlockVector getPosition2() {
+        return position2;
+    }
+
     @Override
     public boolean isDefined() {
         return position1 != null && position2 != null;

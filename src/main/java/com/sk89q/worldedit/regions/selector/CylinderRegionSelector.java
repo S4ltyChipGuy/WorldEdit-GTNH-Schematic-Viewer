@@ -47,6 +47,7 @@ public class CylinderRegionSelector implements RegionSelector, CUIRegion {
 
     protected static transient final NumberFormat NUMBER_FORMAT;
     protected transient CylinderRegion region;
+    private transient boolean started = false;
 
     static {
         NUMBER_FORMAT = (NumberFormat) NumberFormat.getInstance()
@@ -84,6 +85,7 @@ public class CylinderRegionSelector implements RegionSelector, CUIRegion {
             final CylinderRegionSelector cylSelector = (CylinderRegionSelector) oldSelector;
 
             region = new CylinderRegion(cylSelector.region);
+            started = cylSelector.started || cylSelector.isDefined();
         } else {
             final Region oldRegion;
             try {
@@ -105,6 +107,7 @@ public class CylinderRegionSelector implements RegionSelector, CUIRegion {
 
             region.setMaximumY(Math.max(pos1.getBlockY(), pos2.getBlockY()));
             region.setMinimumY(Math.min(pos1.getBlockY(), pos2.getBlockY()));
+            started = true;
         }
     }
 
@@ -125,6 +128,7 @@ public class CylinderRegionSelector implements RegionSelector, CUIRegion {
 
         region.setMinimumY(Math.min(minY, maxY));
         region.setMaximumY(Math.max(minY, maxY));
+        started = true;
     }
 
     @Nullable
@@ -148,6 +152,7 @@ public class CylinderRegionSelector implements RegionSelector, CUIRegion {
         region = new CylinderRegion(region.getWorld());
         region.setCenter(position.toVector2D());
         region.setY(position.getBlockY());
+        started = true;
 
         return true;
     }
@@ -229,6 +234,10 @@ public class CylinderRegionSelector implements RegionSelector, CUIRegion {
         return region;
     }
 
+    public boolean isStarted() {
+        return started || isDefined();
+    }
+
     @Override
     public boolean isDefined() {
         return !region.getRadius()
@@ -241,6 +250,7 @@ public class CylinderRegionSelector implements RegionSelector, CUIRegion {
     @Override
     public void clear() {
         region = new CylinderRegion(region.getWorld());
+        started = false;
     }
 
     @Override
