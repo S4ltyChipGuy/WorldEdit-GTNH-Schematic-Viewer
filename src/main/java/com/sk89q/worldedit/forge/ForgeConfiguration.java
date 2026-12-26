@@ -138,6 +138,8 @@ public class ForgeConfiguration extends LocalConfiguration {
         autoPreviewOnCopy = WorldEditConfig.Preview.autoPreviewOnCopy;
         maxPreviewBlocks = WorldEditConfig.Preview.maxPreviewBlocks;
         previewDefaultOpacity = WorldEditConfig.Preview.defaultOpacity;
+        maxClipboardHistory = WorldEditConfig.Preview.maxClipboardHistory;
+        maxClipboardHistoryBlocks = WorldEditConfig.Preview.maxClipboardHistoryBlocks;
 
         enableNativeCui = WorldEditConfig.Cui.enableNativeCui;
         autoHideIfExternalCui = WorldEditConfig.Cui.autoHideIfExternalCui;

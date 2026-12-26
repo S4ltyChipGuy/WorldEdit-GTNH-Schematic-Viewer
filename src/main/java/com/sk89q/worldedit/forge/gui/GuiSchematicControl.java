@@ -18,22 +18,24 @@ package com.sk89q.worldedit.forge.gui;
 
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.gui.GuiTextField;
 
 import org.lwjgl.input.Keyboard;
 
 import com.sk89q.worldedit.forge.preview.PreviewSnapshot;
+import com.sk89q.worldedit.forge.preview.client.ClientClipboardManager;
 import com.sk89q.worldedit.forge.preview.client.ClientPreviewManager;
 import com.sk89q.worldedit.session.PreviewSyncHandler;
 
 /**
- * Compact left-side control panel for moving, rotating, flipping, slicing, and building the active schematic preview
- * while keeping the 3D hologram unobstructed in the world.
+ * Compact left-side control panel for moving, rotating, flipping, slicing, saving, and building the active schematic
+ * preview while keeping the 3D hologram unobstructed in the world.
  */
 public class GuiSchematicControl extends GuiScreen {
 
-    private static final int PANEL_WIDTH = 204;
-    private static final int PANEL_HEIGHT = 248;
-    private static final int TAB_OFFSET = 20;
+    private static final int PANEL_WIDTH = 222;
+    private static final int PANEL_HEIGHT = 252;
+    private static final int TAB_OFFSET = 22;
 
     private static final int BTN_X_M10 = 1;
     private static final int BTN_X_M1 = 2;
@@ -66,8 +68,12 @@ public class GuiSchematicControl extends GuiScreen {
     private static final int BTN_LOAD = 28;
     private static final int BTN_CLEAR = 29;
     private static final int BTN_TAB_SCHEMATIC = 30;
-    private static final int BTN_TAB_SHAPES = 31;
-    private static final int BTN_TAB_BRUSH = 32;
+    private static final int BTN_TAB_CLIPBOARD = 31;
+    private static final int BTN_TAB_SHAPES = 32;
+    private static final int BTN_TAB_BRUSH = 33;
+    private static final int BTN_SAVE = 34;
+    private static final int BTN_SAVE_CONFIRM = 35;
+    private static final int BTN_SAVE_CANCEL = 36;
 
     private int panelLeft;
     private int panelTop;
@@ -78,12 +84,21 @@ public class GuiSchematicControl extends GuiScreen {
     private GuiButton opacityBtn;
     private GuiButton renderModeBtn;
     private GuiButton visibleBtn;
+    private GuiButton buildBtn;
     private GuiButton ignoreAirBtn;
     private GuiButton selectPastedBtn;
+    private GuiButton saveBtn;
+    private GuiButton loadBtn;
+    private GuiButton clearBtn;
+    private GuiTextField saveField;
+    private GuiButton saveConfirmBtn;
+    private GuiButton saveCancelBtn;
+    private boolean saveMode = false;
 
     @Override
     @SuppressWarnings("unchecked")
     public void initGui() {
+        Keyboard.enableRepeatEvents(true);
         this.buttonList.clear();
         panelLeft = 6;
         panelTop = Math.max(4, (this.height - PANEL_HEIGHT) / 2);
@@ -91,49 +106,66 @@ public class GuiSchematicControl extends GuiScreen {
         int x0 = panelLeft + 8;
         int yBase = panelTop + TAB_OFFSET;
 
-        // Top tab bar: [Schematic] | [Shapes] | [Brush]
-        GuiButton tabSchem = new GuiButton(BTN_TAB_SCHEMATIC, x0, panelTop + 5, 60, 16, "\u00a7bSchematic");
+        // Top 4-tab bar: [Schem] | [Clip] | [Shapes] | [Brush]
+        GuiButton tabSchem = new GuiButton(BTN_TAB_SCHEMATIC, x0, panelTop + 5, 49, 16, "\u00a7bSchem");
         tabSchem.enabled = false;
         this.buttonList.add(tabSchem);
-        this.buttonList.add(new GuiButton(BTN_TAB_SHAPES, x0 + 64, panelTop + 5, 60, 16, "Shapes"));
-        this.buttonList.add(new GuiButton(BTN_TAB_BRUSH, x0 + 128, panelTop + 5, 60, 16, "Brush"));
+        this.buttonList.add(new GuiButton(BTN_TAB_CLIPBOARD, x0 + 52, panelTop + 5, 46, 16, "Clip"));
+        this.buttonList.add(new GuiButton(BTN_TAB_SHAPES, x0 + 101, panelTop + 5, 52, 16, "Shapes"));
+        this.buttonList.add(new GuiButton(BTN_TAB_BRUSH, x0 + 156, panelTop + 5, 50, 16, "Brush"));
 
         addAxisRow(x0, yBase + 30, BTN_X_M10, BTN_X_M1, BTN_X_P1, BTN_X_P10);
         addAxisRow(x0, yBase + 48, BTN_Y_M10, BTN_Y_M1, BTN_Y_P1, BTN_Y_P10);
         addAxisRow(x0, yBase + 66, BTN_Z_M10, BTN_Z_M1, BTN_Z_P1, BTN_Z_P10);
 
-        this.buttonList.add(new GuiButton(BTN_MOVE_HERE, x0, yBase + 88, 92, 18, "Move Here"));
-        this.buttonList.add(new GuiButton(BTN_RESET_TRANSFORM, x0 + 96, yBase + 88, 92, 18, "Reset Rot"));
+        this.buttonList.add(new GuiButton(BTN_MOVE_HERE, x0, yBase + 88, 101, 18, "Move Here"));
+        this.buttonList.add(new GuiButton(BTN_RESET_TRANSFORM, x0 + 105, yBase + 88, 101, 18, "Reset Rot"));
 
-        this.buttonList.add(new GuiButton(BTN_ROT_CCW, x0, yBase + 109, 92, 18, "Rot -90\u00b0"));
-        this.buttonList.add(new GuiButton(BTN_ROT_CW, x0 + 96, yBase + 109, 92, 18, "Rot +90\u00b0"));
+        this.buttonList.add(new GuiButton(BTN_ROT_CCW, x0, yBase + 109, 101, 18, "Rot -90\u00b0"));
+        this.buttonList.add(new GuiButton(BTN_ROT_CW, x0 + 105, yBase + 109, 101, 18, "Rot +90\u00b0"));
 
-        this.buttonList.add(new GuiButton(BTN_FLIP_EW, x0, yBase + 130, 92, 18, "Flip E/W"));
-        this.buttonList.add(new GuiButton(BTN_FLIP_NS, x0 + 96, yBase + 130, 92, 18, "Flip N/S"));
+        this.buttonList.add(new GuiButton(BTN_FLIP_EW, x0, yBase + 130, 101, 18, "Flip E/W"));
+        this.buttonList.add(new GuiButton(BTN_FLIP_NS, x0 + 105, yBase + 130, 101, 18, "Flip N/S"));
 
-        this.buttonList.add(layerModeBtn = new GuiButton(BTN_LAYER_MODE, x0, yBase + 151, 108, 18, ""));
-        this.buttonList.add(layerDecBtn = new GuiButton(BTN_LAYER_DEC, x0 + 112, yBase + 151, 18, 18, "-"));
-        this.buttonList.add(layerIncBtn = new GuiButton(BTN_LAYER_INC, x0 + 170, yBase + 151, 18, 18, "+"));
+        this.buttonList.add(layerModeBtn = new GuiButton(BTN_LAYER_MODE, x0, yBase + 151, 118, 18, ""));
+        this.buttonList.add(layerDecBtn = new GuiButton(BTN_LAYER_DEC, x0 + 122, yBase + 151, 20, 18, "-"));
+        this.buttonList.add(layerIncBtn = new GuiButton(BTN_LAYER_INC, x0 + 186, yBase + 151, 20, 18, "+"));
 
-        this.buttonList.add(opacityBtn = new GuiButton(BTN_OPACITY, x0, yBase + 172, 72, 18, ""));
-        this.buttonList.add(renderModeBtn = new GuiButton(BTN_RENDER_MODE, x0 + 75, yBase + 172, 62, 18, ""));
-        this.buttonList.add(visibleBtn = new GuiButton(BTN_VISIBLE, x0 + 140, yBase + 172, 48, 18, ""));
+        this.buttonList.add(opacityBtn = new GuiButton(BTN_OPACITY, x0, yBase + 172, 78, 18, ""));
+        this.buttonList.add(renderModeBtn = new GuiButton(BTN_RENDER_MODE, x0 + 81, yBase + 172, 70, 18, ""));
+        this.buttonList.add(visibleBtn = new GuiButton(BTN_VISIBLE, x0 + 154, yBase + 172, 52, 18, ""));
 
-        this.buttonList.add(new GuiButton(BTN_BUILD, x0, yBase + 193, 62, 20, "\u00a7aBUILD"));
-        this.buttonList.add(ignoreAirBtn = new GuiButton(BTN_IGNORE_AIR, x0 + 65, yBase + 193, 25, 20, ""));
-        this.buttonList.add(selectPastedBtn = new GuiButton(BTN_SELECT_PASTED, x0 + 93, yBase + 193, 25, 20, ""));
-        this.buttonList.add(new GuiButton(BTN_LOAD, x0 + 121, yBase + 193, 33, 20, "Load"));
-        this.buttonList.add(new GuiButton(BTN_CLEAR, x0 + 157, yBase + 193, 31, 20, "\u00a7cX"));
+        this.buttonList.add(buildBtn = new GuiButton(BTN_BUILD, x0, yBase + 193, 52, 20, "\u00a7aBUILD"));
+        this.buttonList.add(ignoreAirBtn = new GuiButton(BTN_IGNORE_AIR, x0 + 55, yBase + 193, 24, 20, ""));
+        this.buttonList.add(selectPastedBtn = new GuiButton(BTN_SELECT_PASTED, x0 + 82, yBase + 193, 24, 20, ""));
+        this.buttonList.add(saveBtn = new GuiButton(BTN_SAVE, x0 + 109, yBase + 193, 36, 20, "\u00a76Save"));
+        this.buttonList.add(loadBtn = new GuiButton(BTN_LOAD, x0 + 148, yBase + 193, 34, 20, "Load"));
+        this.buttonList.add(clearBtn = new GuiButton(BTN_CLEAR, x0 + 185, yBase + 193, 21, 20, "\u00a7cX"));
 
+        String prevSave = saveField != null ? saveField.getText() : "";
+        saveField = new GuiTextField(this.fontRendererObj, x0, yBase + 195, 102, 16);
+        saveField.setMaxStringLength(64);
+        saveField.setText(prevSave);
+        saveField.setVisible(saveMode);
+        this.buttonList.add(saveConfirmBtn = new GuiButton(BTN_SAVE_CONFIRM, x0 + 105, yBase + 193, 62, 20, "Save"));
+        this.buttonList.add(saveCancelBtn = new GuiButton(BTN_SAVE_CANCEL, x0 + 170, yBase + 193, 36, 20, "Back"));
+
+        ClientPreviewManager.getInstance()
+            .requestSchematicList();
         syncLabels();
+    }
+
+    @Override
+    public void onGuiClosed() {
+        Keyboard.enableRepeatEvents(false);
     }
 
     @SuppressWarnings("unchecked")
     private void addAxisRow(int x0, int y, int idM10, int idM1, int idP1, int idP10) {
-        this.buttonList.add(new GuiButton(idM10, x0, y, 24, 16, "-10"));
-        this.buttonList.add(new GuiButton(idM1, x0 + 26, y, 20, 16, "-1"));
-        this.buttonList.add(new GuiButton(idP1, x0 + 142, y, 20, 16, "+1"));
-        this.buttonList.add(new GuiButton(idP10, x0 + 164, y, 24, 16, "+10"));
+        this.buttonList.add(new GuiButton(idM10, x0, y, 26, 16, "-10"));
+        this.buttonList.add(new GuiButton(idM1, x0 + 28, y, 22, 16, "-1"));
+        this.buttonList.add(new GuiButton(idP1, x0 + 156, y, 22, 16, "+1"));
+        this.buttonList.add(new GuiButton(idP10, x0 + 180, y, 26, 16, "+10"));
     }
 
     @Override
@@ -143,6 +175,7 @@ public class GuiSchematicControl extends GuiScreen {
             this.mc.displayGuiScreen(null);
             return;
         }
+        if (saveField != null) saveField.updateCursorCounter();
         syncLabels();
     }
 
@@ -157,9 +190,14 @@ public class GuiSchematicControl extends GuiScreen {
                 GuiButton btn = (GuiButton) obj;
                 if (btn.id == BTN_TAB_SCHEMATIC) {
                     btn.enabled = false;
-                } else if (btn.id != BTN_LOAD && btn.id != BTN_CLEAR && btn.id != BTN_TAB_SHAPES) {
-                    btn.enabled = ready;
-                }
+                } else if (btn.id == BTN_TAB_CLIPBOARD || btn.id == BTN_TAB_SHAPES
+                    || btn.id == BTN_TAB_BRUSH
+                    || btn.id == BTN_LOAD
+                    || btn.id == BTN_CLEAR) {
+                        btn.enabled = true;
+                    } else if (btn.id != BTN_SAVE_CONFIRM && btn.id != BTN_SAVE_CANCEL) {
+                        btn.enabled = ready;
+                    }
             }
         }
 
@@ -189,6 +227,29 @@ public class GuiSchematicControl extends GuiScreen {
 
         ignoreAirBtn.displayString = manager.isIgnoreAir() ? "\u00a7a-a" : "\u00a77-a";
         selectPastedBtn.displayString = manager.isSelectPasted() ? "\u00a7a-s" : "\u00a77-s";
+
+        buildBtn.visible = !saveMode;
+        ignoreAirBtn.visible = !saveMode;
+        selectPastedBtn.visible = !saveMode;
+        saveBtn.visible = !saveMode;
+        loadBtn.visible = !saveMode;
+        clearBtn.visible = !saveMode;
+        saveBtn.enabled = ready && ClientClipboardManager.getInstance()
+            .canSaveSchematics();
+
+        saveConfirmBtn.visible = saveMode;
+        saveCancelBtn.visible = saveMode;
+        if (saveField != null) {
+            saveField.setVisible(saveMode);
+        }
+        if (saveMode) {
+            String txt = saveField != null ? saveField.getText()
+                .trim() : "";
+            boolean exists = !txt.isEmpty() && ClientClipboardManager.getInstance()
+                .schematicExists(txt);
+            saveConfirmBtn.displayString = exists ? "\u00a7cOverwrite!" : "\u00a7aSave";
+            saveConfirmBtn.enabled = !txt.isEmpty();
+        }
     }
 
     @Override
@@ -286,20 +347,81 @@ public class GuiSchematicControl extends GuiScreen {
                 manager.clearPreview();
                 this.mc.displayGuiScreen(null);
                 return;
+            case BTN_TAB_CLIPBOARD:
+                manager.openGui(PreviewSyncHandler.GUI_CLIPBOARD);
+                return;
             case BTN_TAB_SHAPES:
                 manager.openGui(PreviewSyncHandler.GUI_SHAPES);
                 return;
             case BTN_TAB_BRUSH:
                 manager.openGui(PreviewSyncHandler.GUI_BRUSH);
                 return;
+            case BTN_SAVE: {
+                PreviewSnapshot active = manager.getActiveSnapshot();
+                if (active != null && saveField != null) {
+                    saveMode = true;
+                    saveField.setText(ClientClipboardManager.sanitizeSuggestedName(active.getName()));
+                    saveField.setFocused(true);
+                }
+                break;
+            }
+            case BTN_SAVE_CONFIRM:
+                submitSave();
+                break;
+            case BTN_SAVE_CANCEL:
+                saveMode = false;
+                if (saveField != null) saveField.setFocused(false);
+                break;
             default:
                 break;
         }
         syncLabels();
     }
 
+    private void submitSave() {
+        if (saveField == null) {
+            saveMode = false;
+            return;
+        }
+        String name = saveField.getText()
+            .trim();
+        if (name.isEmpty()) {
+            return;
+        }
+        boolean overwrite = ClientClipboardManager.getInstance()
+            .schematicExists(name);
+        ClientClipboardManager.getInstance()
+            .saveSchematic(-1, name, overwrite);
+        saveMode = false;
+        saveField.setFocused(false);
+    }
+
+    @Override
+    protected void mouseClicked(int mouseX, int mouseY, int mouseButton) {
+        super.mouseClicked(mouseX, mouseY, mouseButton);
+        if (saveMode && saveField != null) {
+            saveField.mouseClicked(mouseX, mouseY, mouseButton);
+        }
+    }
+
     @Override
     protected void keyTyped(char typedChar, int keyCode) {
+        if (saveMode && saveField != null) {
+            if (keyCode == Keyboard.KEY_ESCAPE) {
+                saveMode = false;
+                saveField.setFocused(false);
+                syncLabels();
+                return;
+            }
+            if (keyCode == Keyboard.KEY_RETURN || keyCode == Keyboard.KEY_NUMPADENTER) {
+                submitSave();
+                syncLabels();
+                return;
+            }
+            saveField.textboxKeyTyped(typedChar, keyCode);
+            syncLabels();
+            return;
+        }
         if (keyCode == Keyboard.KEY_ESCAPE) {
             this.mc.displayGuiScreen(null);
             return;
@@ -323,7 +445,7 @@ public class GuiSchematicControl extends GuiScreen {
         drawVerticalLine(panelLeft + PANEL_WIDTH - 1, panelTop, panelTop + PANEL_HEIGHT - 1, 0xFF3A8FB7);
 
         int yBase = panelTop + TAB_OFFSET;
-        int centerX = panelLeft + 8 + 94;
+        int centerX = panelLeft + PANEL_WIDTH / 2;
         if (snap == null) {
             this.fontRendererObj.drawStringWithShadow("Loading preview...", panelLeft + 8, yBase + 6, 0x7FE3FF);
             this.fontRendererObj.drawStringWithShadow(
@@ -334,7 +456,7 @@ public class GuiSchematicControl extends GuiScreen {
             drawCenteredString(this.fontRendererObj, "X: --", centerX, yBase + 34, 0x888888);
             drawCenteredString(this.fontRendererObj, "Y: --", centerX, yBase + 52, 0x888888);
             drawCenteredString(this.fontRendererObj, "Z: --", centerX, yBase + 70, 0x888888);
-            drawCenteredString(this.fontRendererObj, "--", panelLeft + 8 + 150, yBase + 156, 0x888888);
+            drawCenteredString(this.fontRendererObj, "--", panelLeft + 8 + 164, yBase + 156, 0x888888);
         } else {
             String title = this.fontRendererObj.trimStringToWidth(snap.getName(), PANEL_WIDTH - 16);
             this.fontRendererObj.drawStringWithShadow(title, panelLeft + 8, yBase + 6, 0x7FE3FF);
@@ -363,12 +485,16 @@ public class GuiSchematicControl extends GuiScreen {
 
             String layerText = manager.getLayerMode() == ClientPreviewManager.LayerMode.ALL ? "All"
                 : String.valueOf(manager.getLayerY());
-            drawCenteredString(this.fontRendererObj, layerText, panelLeft + 8 + 150, yBase + 156, 0xDDDDDD);
+            drawCenteredString(this.fontRendererObj, layerText, panelLeft + 8 + 164, yBase + 156, 0xDDDDDD);
         }
 
-        String footer = isShiftKeyDown() ? "\u00a7eShift active: x10 step  |  -a no-air  -s sel"
-            : "Shift: x10 step  |  -a no-air  -s sel";
-        drawCenteredString(this.fontRendererObj, footer, panelLeft + PANEL_WIDTH / 2, yBase + 216, 0x999999);
+        if (saveMode && saveField != null) {
+            saveField.drawTextBox();
+        }
+
+        String footer = isShiftKeyDown() ? "\u00a7eShift active: x10 step  |  Save = raw copy"
+            : "Shift: x10 step  |  Save = raw copy";
+        drawCenteredString(this.fontRendererObj, footer, panelLeft + PANEL_WIDTH / 2, yBase + 218, 0x999999);
 
         super.drawScreen(mouseX, mouseY, partialTicks);
     }

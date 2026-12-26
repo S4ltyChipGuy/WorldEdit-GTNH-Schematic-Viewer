@@ -303,6 +303,18 @@ public final class WorldEditConfig {
         @Config.RangeInt(min = 20, max = 100)
         @Config.Reloadable(RELOAD)
         public static int defaultOpacity;
+
+        @Config.Comment("Maximum number of session-only wand copies kept in Clipboard History (pinned entries are kept).")
+        @Config.DefaultInt(15)
+        @Config.RangeInt(min = 1, max = 50)
+        @Config.Reloadable(RELOAD)
+        public static int maxClipboardHistory;
+
+        @Config.Comment("Maximum total non-air blocks kept across unpinned Clipboard History entries per player (0 = unlimited).")
+        @Config.DefaultInt(16777216)
+        @Config.RangeInt(min = 0)
+        @Config.Reloadable(RELOAD)
+        public static int maxClipboardHistoryBlocks;
     }
 
     @Config(

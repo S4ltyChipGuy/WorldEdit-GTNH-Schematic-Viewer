@@ -176,6 +176,19 @@ public final class ClipboardCommands {
                     }
                     session.setClipboardName(clipName);
                     LocalConfiguration config = worldEdit.getConfiguration();
+                    int maxEntries = config != null ? config.maxClipboardHistory : 15;
+                    long maxBlocks = config != null ? config.maxClipboardHistoryBlocks : 16777216L;
+                    boolean fromCut = leavePattern != null;
+                    Vector cDims = clipboard.getDimensions();
+                    String historyLabel = (fromCut ? "Cut" : "Copy") + " ("
+                        + cDims.getBlockX()
+                        + "x"
+                        + cDims.getBlockY()
+                        + "x"
+                        + cDims.getBlockZ()
+                        + ")";
+                    session.recordClipboardCopy(holder, historyLabel, fromCut, maxEntries, maxBlocks);
+                    worldEdit.notifyClipboardHistoryChanged(player, session);
                     boolean autoPreview = forcePreview || (config == null || config.autoPreviewOnCopy);
                     if (autoPreview || session.hasActivePreview()) {
                         PreviewCommands.activateAtDefaultAnchor(worldEdit, player, session, clipName);
@@ -353,6 +366,7 @@ public final class ClipboardCommands {
         session.clearPreview();
         session.setClipboardName(null);
         PreviewCommands.clearClient(worldEdit, player);
+        worldEdit.notifyClipboardHistoryChanged(player, session);
         player.print("Clipboard cleared.");
     }
 }

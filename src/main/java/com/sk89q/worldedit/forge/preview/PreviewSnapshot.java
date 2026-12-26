@@ -673,6 +673,143 @@ public final class PreviewSnapshot {
             palette.nonEmptySections);
     }
 
+    public static final int THUMBNAIL_MAX_DIM = 48;
+
+    /**
+     * Builds a compact 3D preview snapshot suitable for the interactive miniature viewport in the Clipboard History
+     * GUI. Copies up to {@code 48x48x48} are kept exact (1:1); larger copies are downsampled so every output cell
+     * picks the first non-air block inside its stride cube. Always uses the raw identity transform.
+     */
+    public static PreviewSnapshot fromClipboardThumbnail(ClipboardHolder holder, WorldData worldData, String name,
+        int entryId) {
+        checkNotNull(holder);
+        checkNotNull(worldData);
+        Clipboard clipboard = holder.getClipboard();
+        Region region = clipboard.getRegion();
+        Vector min = region.getMinimumPoint();
+        Vector max = region.getMaximumPoint();
+        int minX = min.getBlockX();
+        int minY = min.getBlockY();
+        int minZ = min.getBlockZ();
+        int dimX = Math.max(1, max.getBlockX() - minX + 1);
+        int dimY = Math.max(1, max.getBlockY() - minY + 1);
+        int dimZ = Math.max(1, max.getBlockZ() - minZ + 1);
+        int maxDim = Math.max(dimX, Math.max(dimY, dimZ));
+        long vol = (long) dimX * (long) dimY * (long) dimZ;
+
+        ClipboardHolder rawHolder = new ClipboardHolder(clipboard, worldData);
+        if (maxDim <= THUMBNAIL_MAX_DIM && vol <= 110_592L) {
+            return fromClipboard(rawHolder, worldData, name, Vector.ZERO, entryId, 0, 131_072);
+        }
+
+        int step = Math.max(2, (maxDim + THUMBNAIL_MAX_DIM - 1) / THUMBNAIL_MAX_DIM);
+        int txDim = Math.max(1, (dimX + step - 1) / step);
+        int tyDim = Math.max(1, (dimY + step - 1) / step);
+        int tzDim = Math.max(1, (dimZ + step - 1) / step);
+        int total = txDim * tyDim * tzDim;
+        short[] shortIdx = new short[total];
+        List<Integer> palIds = new ArrayList<Integer>();
+        List<Integer> palData = new ArrayList<Integer>();
+        Map<Long, Integer> palMap = new HashMap<Long, Integer>();
+        palIds.add(0);
+        palData.add(0);
+        palMap.put(0L, 0);
+        int nonAir = 0;
+
+        BlockArrayClipboard arr = (clipboard instanceof BlockArrayClipboard) ? (BlockArrayClipboard) clipboard : null;
+        for (int ty = 0; ty < tyDim; ty++) {
+            int y0 = ty * step;
+            int y1 = Math.min(dimY, y0 + step);
+            for (int tz = 0; tz < tzDim; tz++) {
+                int z0 = tz * step;
+                int z1 = Math.min(dimZ, z0 + step);
+                for (int tx = 0; tx < txDim; tx++) {
+                    int x0 = tx * step;
+                    int x1 = Math.min(dimX, x0 + step);
+                    BaseBlock found = null;
+                    // Fast center probe first, then bounded scan across the stride cell.
+                    int cy = y0 + (y1 - y0) / 2;
+                    int cz = z0 + (z1 - z0) / 2;
+                    int cx = x0 + (x1 - x0) / 2;
+                    if (arr != null) {
+                        BaseBlock mid = arr.getRawBlock(cx, cy, cz);
+                        if (mid != null && mid.getId() != 0) {
+                            found = mid;
+                        } else {
+                            int scanStep = step > 6 ? 2 : 1;
+                            scan: for (int sy = y0; sy < y1; sy += scanStep) {
+                                for (int sz = z0; sz < z1; sz += scanStep) {
+                                    for (int sx = x0; sx < x1; sx += scanStep) {
+                                        BaseBlock b = arr.getRawBlock(sx, sy, sz);
+                                        if (b != null && b.getId() != 0) {
+                                            found = b;
+                                            break scan;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        BaseBlock mid = clipboard.getBlock(new BlockVector(minX + cx, minY + cy, minZ + cz));
+                        if (mid.getId() != 0) {
+                            found = mid;
+                        }
+                    }
+
+                    if (found != null) {
+                        int id = found.getId();
+                        int data = found.getData();
+                        long key = (((long) id) << 32) | (data & 0xFFFFFFFFL);
+                        Integer pIdxObj = palMap.get(key);
+                        int pIdx;
+                        if (pIdxObj != null) {
+                            pIdx = pIdxObj;
+                        } else {
+                            pIdx = palIds.size();
+                            if (pIdx > 65535) {
+                                pIdx = 1;
+                            } else {
+                                palIds.add(id);
+                                palData.add(data);
+                                palMap.put(key, pIdx);
+                            }
+                        }
+                        shortIdx[(ty * tzDim + tz) * txDim + tx] = (short) pIdx;
+                        nonAir++;
+                    }
+                }
+            }
+        }
+
+        int palSize = palIds.size();
+        int[] finalIds = new int[palSize];
+        int[] finalData = new int[palSize];
+        for (int i = 0; i < palSize; i++) {
+            finalIds[i] = palIds.get(i);
+            finalData[i] = palData.get(i);
+        }
+        return new PreviewSnapshot(
+            name != null && !name.isEmpty() ? name : "Thumbnail",
+            "0\u00b0",
+            entryId,
+            0,
+            0,
+            0,
+            0,
+            txDim,
+            tyDim,
+            tzDim,
+            0,
+            0,
+            0,
+            nonAir,
+            true,
+            finalIds,
+            finalData,
+            shortIdx,
+            null);
+    }
+
     private static PreviewSnapshot wireframeOnly(String name, String summary, int revision, int dimensionId,
         int minRelX, int minRelY, int minRelZ, int sizeX, int sizeY, int sizeZ, int ax, int ay, int az, int nonAir) {
         return new PreviewSnapshot(

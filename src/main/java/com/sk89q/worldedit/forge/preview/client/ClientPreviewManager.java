@@ -500,6 +500,8 @@ public class ClientPreviewManager {
             guiId = GuiHandler.SHAPE_SELECTION_ID;
         } else if (guiMode == PreviewSyncHandler.GUI_BRUSH) {
             guiId = GuiHandler.BRUSH_CONTROL_ID;
+        } else if (guiMode == PreviewSyncHandler.GUI_CLIPBOARD) {
+            guiId = GuiHandler.CLIPBOARD_HISTORY_ID;
         } else {
             guiId = (hasActivePreview()
                 || isLoading()) ? GuiHandler.SCHEMATIC_CONTROL_ID

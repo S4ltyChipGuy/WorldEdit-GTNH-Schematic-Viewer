@@ -28,6 +28,7 @@ public class GuiHandler implements IGuiHandler {
     public static final int SCHEMATIC_CONTROL_ID = 2;
     public static final int SHAPE_SELECTION_ID = 3;
     public static final int BRUSH_CONTROL_ID = 4;
+    public static final int CLIPBOARD_HISTORY_ID = 5;
 
     @Override
     public Object getServerGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
@@ -47,6 +48,8 @@ public class GuiHandler implements IGuiHandler {
                 return new GuiShapeSelection();
             case BRUSH_CONTROL_ID:
                 return new GuiBrushControl();
+            case CLIPBOARD_HISTORY_ID:
+                return new GuiClipboardHistory();
         }
 
         return null;

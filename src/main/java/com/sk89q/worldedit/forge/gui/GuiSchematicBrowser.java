@@ -28,11 +28,12 @@ import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 
 import com.sk89q.worldedit.forge.preview.SchematicFileEntry;
+import com.sk89q.worldedit.forge.preview.client.ClientClipboardManager;
 import com.sk89q.worldedit.forge.preview.client.ClientPreviewManager;
 import com.sk89q.worldedit.session.PreviewSyncHandler;
 
 /**
- * Scrollable, searchable browser window to pick a schematic file and launch its 3D preview.
+ * Scrollable, searchable browser window to pick a schematic file and launch its 3D preview or rename existing files.
  */
 public class GuiSchematicBrowser extends GuiScreen {
 
@@ -40,19 +41,26 @@ public class GuiSchematicBrowser extends GuiScreen {
 
     private static final int BTN_CLOSE = 0;
     private static final int BTN_LOAD = 1;
-    private static final int BTN_CLIPBOARD = 2;
+    private static final int BTN_RENAME = 2;
     private static final int BTN_REFRESH = 3;
     private static final int BTN_CONTROLS = 4;
     private static final int BTN_COPY_SEL = 5;
     private static final int BTN_TAB_SCHEMATIC = 6;
-    private static final int BTN_TAB_SHAPES = 7;
-    private static final int BTN_TAB_BRUSH = 8;
+    private static final int BTN_TAB_CLIPBOARD = 7;
+    private static final int BTN_TAB_SHAPES = 8;
+    private static final int BTN_TAB_BRUSH = 9;
+    private static final int BTN_RENAME_CONFIRM = 10;
+    private static final int BTN_RENAME_CANCEL = 11;
 
     private GuiTextField searchField;
+    private GuiTextField renameField;
     private GuiButton loadButton;
     private GuiButton copySelButton;
-    private GuiButton clipboardButton;
+    private GuiButton renameButton;
     private GuiButton controlsButton;
+    private GuiButton closeButton;
+    private GuiButton renameConfirmBtn;
+    private GuiButton renameCancelBtn;
 
     private int panelLeft;
     private int panelTop;
@@ -70,6 +78,8 @@ public class GuiSchematicBrowser extends GuiScreen {
     private int scrollOffset = 0;
     private long lastClickTime = 0L;
     private int lastClickedIndex = -1;
+    private boolean renameMode = false;
+    private String renameOriginalName = "";
 
     @Override
     @SuppressWarnings("unchecked")
@@ -82,18 +92,19 @@ public class GuiSchematicBrowser extends GuiScreen {
         panelLeft = (this.width - panelWidth) / 2;
         panelTop = (this.height - panelHeight) / 2;
 
-        int tabW = (panelWidth - 24) / 3;
-        GuiButton tabSchem = new GuiButton(
-            BTN_TAB_SCHEMATIC,
-            panelLeft + 8,
-            panelTop + 5,
-            tabW,
-            16,
-            "\u00a7bSchematic");
+        // Top 4-tab bar: [Schematic] | [Clipboard] | [Shapes] | [Brush]
+        int tabW = (panelWidth - 28) / 4;
+        int tx = panelLeft + 8;
+        GuiButton tabSchem = new GuiButton(BTN_TAB_SCHEMATIC, tx, panelTop + 5, tabW, 16, "\u00a7bSchematic");
         tabSchem.enabled = false;
         this.buttonList.add(tabSchem);
-        this.buttonList.add(new GuiButton(BTN_TAB_SHAPES, panelLeft + 12 + tabW, panelTop + 5, tabW, 16, "Shapes"));
-        this.buttonList.add(new GuiButton(BTN_TAB_BRUSH, panelLeft + 16 + tabW * 2, panelTop + 5, tabW, 16, "Brush"));
+        tx += tabW + 4;
+        this.buttonList.add(new GuiButton(BTN_TAB_CLIPBOARD, tx, panelTop + 5, tabW, 16, "Clipboard"));
+        tx += tabW + 4;
+        this.buttonList.add(new GuiButton(BTN_TAB_SHAPES, tx, panelTop + 5, tabW, 16, "Shapes"));
+        tx += tabW + 4;
+        this.buttonList
+            .add(new GuiButton(BTN_TAB_BRUSH, tx, panelTop + 5, panelWidth - (tx - panelLeft) - 8, 16, "Brush"));
 
         listLeft = panelLeft + 8;
         listTop = panelTop + 62;
@@ -103,7 +114,7 @@ public class GuiSchematicBrowser extends GuiScreen {
         String prevSearch = searchField != null ? searchField.getText() : lastQuery;
         searchField = new GuiTextField(this.fontRendererObj, panelLeft + 8, panelTop + 39, panelWidth - 74, 16);
         searchField.setMaxStringLength(128);
-        searchField.setFocused(true);
+        searchField.setFocused(!renameMode);
         searchField.setText(prevSearch);
 
         this.buttonList.add(new GuiButton(BTN_REFRESH, panelLeft + panelWidth - 62, panelTop + 38, 54, 18, "Refresh"));
@@ -112,20 +123,37 @@ public class GuiSchematicBrowser extends GuiScreen {
         int avail = panelWidth - 16;
         int wLoad = 86;
         int wCopy = 66;
-        int wClip = 62;
-        int wCtrl = 56;
-        int wClose = Math.max(44, avail - wLoad - wCopy - wClip - wCtrl - 16);
+        int wRen = 58;
+        int wCtrl = 58;
+        int wClose = Math.max(44, avail - wLoad - wCopy - wRen - wCtrl - 16);
         int x = panelLeft + 8;
 
         this.buttonList.add(loadButton = new GuiButton(BTN_LOAD, x, bottomY, wLoad, 18, "Load & Preview"));
         x += wLoad + 4;
         this.buttonList.add(copySelButton = new GuiButton(BTN_COPY_SEL, x, bottomY, wCopy, 18, "Copy Wand"));
         x += wCopy + 4;
-        this.buttonList.add(clipboardButton = new GuiButton(BTN_CLIPBOARD, x, bottomY, wClip, 18, "Clipboard"));
-        x += wClip + 4;
+        this.buttonList.add(renameButton = new GuiButton(BTN_RENAME, x, bottomY, wRen, 18, "Rename"));
+        x += wRen + 4;
         this.buttonList.add(controlsButton = new GuiButton(BTN_CONTROLS, x, bottomY, wCtrl, 18, "Controls"));
         x += wCtrl + 4;
-        this.buttonList.add(new GuiButton(BTN_CLOSE, x, bottomY, wClose, 18, "Close"));
+        this.buttonList.add(closeButton = new GuiButton(BTN_CLOSE, x, bottomY, wClose, 18, "Close"));
+
+        // Inline rename bar controls (hidden unless renameMode == true)
+        String prevRename = renameField != null ? renameField.getText() : "";
+        renameField = new GuiTextField(this.fontRendererObj, panelLeft + 8, bottomY + 1, panelWidth - 134, 16);
+        renameField.setMaxStringLength(96);
+        renameField.setText(prevRename);
+        renameField.setVisible(renameMode);
+        this.buttonList.add(
+            renameConfirmBtn = new GuiButton(
+                BTN_RENAME_CONFIRM,
+                panelLeft + panelWidth - 122,
+                bottomY,
+                68,
+                18,
+                "Rename"));
+        this.buttonList.add(
+            renameCancelBtn = new GuiButton(BTN_RENAME_CANCEL, panelLeft + panelWidth - 50, bottomY, 42, 18, "Back"));
 
         knownListVersion = -1;
         ClientPreviewManager.getInstance()
@@ -143,6 +171,9 @@ public class GuiSchematicBrowser extends GuiScreen {
     public void updateScreen() {
         if (searchField != null) {
             searchField.updateCursorCounter();
+        }
+        if (renameField != null) {
+            renameField.updateCursorCounter();
         }
         refreshFilterIfNeeded();
         updateButtonStates();
@@ -194,11 +225,35 @@ public class GuiSchematicBrowser extends GuiScreen {
 
     private void updateButtonStates() {
         ClientPreviewManager manager = ClientPreviewManager.getInstance();
-        loadButton.enabled = manager.isSchematicsPermitted() && selectedIndex >= 0
-            && selectedIndex < filteredEntries.size();
+        boolean hasSel = selectedIndex >= 0 && selectedIndex < filteredEntries.size();
+
+        loadButton.visible = !renameMode;
+        copySelButton.visible = !renameMode;
+        renameButton.visible = !renameMode;
+        controlsButton.visible = !renameMode;
+        closeButton.visible = !renameMode;
+
+        loadButton.enabled = manager.isSchematicsPermitted() && hasSel;
         copySelButton.enabled = manager.hasSelection();
-        clipboardButton.enabled = manager.hasClipboard();
+        renameButton.enabled = hasSel && ClientClipboardManager.getInstance()
+            .canSaveSchematics();
         controlsButton.enabled = manager.hasActivePreview() || manager.isLoading();
+
+        renameConfirmBtn.visible = renameMode;
+        renameCancelBtn.visible = renameMode;
+        if (renameField != null) {
+            renameField.setVisible(renameMode);
+        }
+        if (renameMode) {
+            String next = renameField != null ? renameField.getText()
+                .trim() : "";
+            boolean changed = !next.isEmpty() && !ClientClipboardManager.normalizeSchemName(next)
+                .equals(ClientClipboardManager.normalizeSchemName(renameOriginalName));
+            boolean exists = changed && ClientClipboardManager.getInstance()
+                .schematicExists(next);
+            renameConfirmBtn.displayString = exists ? "\u00a7cOverwrite!" : "\u00a7aRename";
+            renameConfirmBtn.enabled = !next.isEmpty();
+        }
     }
 
     private int visibleRows() {
@@ -232,6 +287,9 @@ public class GuiSchematicBrowser extends GuiScreen {
             case BTN_CLOSE:
                 this.mc.displayGuiScreen(null);
                 break;
+            case BTN_TAB_CLIPBOARD:
+                manager.openGui(PreviewSyncHandler.GUI_CLIPBOARD);
+                return;
             case BTN_TAB_SHAPES:
                 manager.openGui(PreviewSyncHandler.GUI_SHAPES);
                 return;
@@ -247,11 +305,27 @@ public class GuiSchematicBrowser extends GuiScreen {
                     manager.openGui(PreviewSyncHandler.GUI_CONTROL);
                 }
                 break;
-            case BTN_CLIPBOARD:
-                if (manager.hasClipboard()) {
-                    manager.previewCurrentClipboard();
-                    manager.openGui(PreviewSyncHandler.GUI_CONTROL);
+            case BTN_RENAME:
+                if (selectedIndex >= 0 && selectedIndex < filteredEntries.size()) {
+                    renameOriginalName = filteredEntries.get(selectedIndex)
+                        .getRelativeName();
+                    renameMode = true;
+                    if (renameField != null) {
+                        renameField.setText(renameOriginalName);
+                        renameField.setFocused(true);
+                    }
+                    if (searchField != null) searchField.setFocused(false);
+                    updateButtonStates();
                 }
+                break;
+            case BTN_RENAME_CONFIRM:
+                submitRename();
+                break;
+            case BTN_RENAME_CANCEL:
+                renameMode = false;
+                if (renameField != null) renameField.setFocused(false);
+                if (searchField != null) searchField.setFocused(true);
+                updateButtonStates();
                 break;
             case BTN_REFRESH:
                 manager.requestSchematicList();
@@ -264,6 +338,30 @@ public class GuiSchematicBrowser extends GuiScreen {
             default:
                 break;
         }
+    }
+
+    private void submitRename() {
+        if (renameField == null) {
+            renameMode = false;
+            return;
+        }
+        String newName = renameField.getText()
+            .trim();
+        if (newName.isEmpty()) {
+            return;
+        }
+        boolean same = ClientClipboardManager.normalizeSchemName(newName)
+            .equals(ClientClipboardManager.normalizeSchemName(renameOriginalName));
+        if (!same) {
+            boolean overwrite = ClientClipboardManager.getInstance()
+                .schematicExists(newName);
+            ClientClipboardManager.getInstance()
+                .renameSchematic(renameOriginalName, newName, overwrite);
+        }
+        renameMode = false;
+        renameField.setFocused(false);
+        if (searchField != null) searchField.setFocused(true);
+        updateButtonStates();
     }
 
     private void loadSelected() {
@@ -280,6 +378,22 @@ public class GuiSchematicBrowser extends GuiScreen {
 
     @Override
     protected void keyTyped(char typedChar, int keyCode) {
+        if (renameMode && renameField != null) {
+            if (keyCode == Keyboard.KEY_ESCAPE) {
+                renameMode = false;
+                renameField.setFocused(false);
+                if (searchField != null) searchField.setFocused(true);
+                updateButtonStates();
+                return;
+            }
+            if (keyCode == Keyboard.KEY_RETURN || keyCode == Keyboard.KEY_NUMPADENTER) {
+                submitRename();
+                return;
+            }
+            renameField.textboxKeyTyped(typedChar, keyCode);
+            updateButtonStates();
+            return;
+        }
         if (keyCode == Keyboard.KEY_ESCAPE) {
             this.mc.displayGuiScreen(null);
             return;
@@ -311,11 +425,15 @@ public class GuiSchematicBrowser extends GuiScreen {
     @Override
     protected void mouseClicked(int mouseX, int mouseY, int mouseButton) {
         super.mouseClicked(mouseX, mouseY, mouseButton);
-        if (searchField != null) {
+        if (searchField != null && !renameMode) {
             searchField.mouseClicked(mouseX, mouseY, mouseButton);
         }
+        if (renameField != null && renameMode) {
+            renameField.mouseClicked(mouseX, mouseY, mouseButton);
+        }
 
-        if (mouseButton == 0 && mouseX >= listLeft
+        if (!renameMode && mouseButton == 0
+            && mouseX >= listLeft
             && mouseX < listLeft + listWidth - 6
             && mouseY >= listTop
             && mouseY < listTop + listHeight) {
@@ -374,6 +492,10 @@ public class GuiSchematicBrowser extends GuiScreen {
                 this.fontRendererObj
                     .drawString("Search schematics...", searchField.xPosition + 4, searchField.yPosition + 4, 0x777777);
             }
+        }
+
+        if (renameMode && renameField != null) {
+            renameField.drawTextBox();
         }
 
         drawRect(listLeft, listTop, listLeft + listWidth, listTop + listHeight, 0xAA0A0D12);

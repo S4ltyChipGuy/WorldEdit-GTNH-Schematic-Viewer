@@ -18,10 +18,12 @@ package com.sk89q.worldedit;
 
 import static com.google.common.base.Preconditions.checkNotNull;
 
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedList;
+import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -77,6 +79,9 @@ public class LocalSession {
     private transient int historyPointer = 0;
     private transient ClipboardHolder clipboard;
     private transient String clipboardName;
+    private transient final List<com.sk89q.worldedit.session.ClipboardHistoryEntry> clipboardHistory = new ArrayList<com.sk89q.worldedit.session.ClipboardHistoryEntry>();
+    private transient int nextClipboardHistoryId = 1;
+    private transient int activeClipboardHistoryId = -1;
     private transient SchematicPreviewState previewState;
     private transient ClipboardHolder dismissedPreviewClipboard;
     private transient int previewRevisionCounter;
@@ -420,7 +425,157 @@ public class LocalSession {
         if (clipboard == null) {
             clearPreview();
             this.clipboardName = null;
+            this.activeClipboardHistoryId = -1;
         }
+    }
+
+    /**
+     * Records a completed wand copy ({@code //copy}, {@code //cut}, or {@code Copy Wand}) in the session-only
+     * clipboard history. Always keeps the newest entry and all pinned entries while evicting oldest unpinned entries
+     * beyond {@code maxEntries} or {@code maxTotalBlocks}.
+     */
+    public synchronized com.sk89q.worldedit.session.ClipboardHistoryEntry recordClipboardCopy(ClipboardHolder holder,
+        @Nullable String defaultName, boolean fromCut, int maxEntries, long maxTotalBlocks) {
+        int id = nextClipboardHistoryId++;
+        String label = defaultName != null && !defaultName.trim()
+            .isEmpty() ? defaultName.trim() : ((fromCut ? "Cut #" : "Copy #") + id);
+        com.sk89q.worldedit.session.ClipboardHistoryEntry entry = new com.sk89q.worldedit.session.ClipboardHistoryEntry(
+            id,
+            label,
+            holder,
+            fromCut,
+            System.currentTimeMillis());
+        clipboardHistory.add(0, entry);
+        activeClipboardHistoryId = id;
+        evictClipboardHistory(Math.max(1, maxEntries), maxTotalBlocks);
+        return entry;
+    }
+
+    private void evictClipboardHistory(int maxEntries, long maxTotalBlocks) {
+        // Evict oldest unpinned entries beyond count limit (never evict index 0, the newest copy).
+        while (countUnpinned() > maxEntries) {
+            int removeIdx = findOldestUnpinnedIndex();
+            if (removeIdx <= 0) {
+                break;
+            }
+            clipboardHistory.remove(removeIdx);
+        }
+        // Evict oldest unpinned entries beyond block budget (0 = unlimited).
+        if (maxTotalBlocks > 0) {
+            while (unpinnedBlockSum() > maxTotalBlocks) {
+                int removeIdx = findOldestUnpinnedIndex();
+                if (removeIdx <= 0) {
+                    break;
+                }
+                clipboardHistory.remove(removeIdx);
+            }
+        }
+    }
+
+    private int countUnpinned() {
+        int n = 0;
+        for (com.sk89q.worldedit.session.ClipboardHistoryEntry e : clipboardHistory) {
+            if (!e.isPinned()) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private long unpinnedBlockSum() {
+        long sum = 0L;
+        for (com.sk89q.worldedit.session.ClipboardHistoryEntry e : clipboardHistory) {
+            if (!e.isPinned()) {
+                sum += e.getNonAirCount();
+            }
+        }
+        return sum;
+    }
+
+    private int findOldestUnpinnedIndex() {
+        for (int i = clipboardHistory.size() - 1; i >= 1; i--) {
+            if (!clipboardHistory.get(i)
+                .isPinned()) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    public synchronized List<com.sk89q.worldedit.session.ClipboardHistoryEntry> getClipboardHistory() {
+        return Collections
+            .unmodifiableList(new ArrayList<com.sk89q.worldedit.session.ClipboardHistoryEntry>(clipboardHistory));
+    }
+
+    @Nullable
+    public synchronized com.sk89q.worldedit.session.ClipboardHistoryEntry getClipboardHistoryEntry(int id) {
+        for (com.sk89q.worldedit.session.ClipboardHistoryEntry e : clipboardHistory) {
+            if (e.getId() == id) {
+                return e;
+            }
+        }
+        return null;
+    }
+
+    public synchronized int getActiveClipboardHistoryId() {
+        return activeClipboardHistoryId;
+    }
+
+    public synchronized void setActiveClipboardHistoryId(int id) {
+        this.activeClipboardHistoryId = id;
+    }
+
+    public synchronized boolean renameClipboardHistoryEntry(int id, String newName) {
+        com.sk89q.worldedit.session.ClipboardHistoryEntry e = getClipboardHistoryEntry(id);
+        if (e == null) {
+            return false;
+        }
+        e.setName(newName);
+        return true;
+    }
+
+    public synchronized boolean togglePinClipboardHistoryEntry(int id) {
+        com.sk89q.worldedit.session.ClipboardHistoryEntry e = getClipboardHistoryEntry(id);
+        if (e == null) {
+            return false;
+        }
+        e.setPinned(!e.isPinned());
+        return true;
+    }
+
+    public synchronized boolean removeClipboardHistoryEntry(int id) {
+        for (int i = 0; i < clipboardHistory.size(); i++) {
+            if (clipboardHistory.get(i)
+                .getId() == id) {
+                clipboardHistory.remove(i);
+                if (activeClipboardHistoryId == id) {
+                    activeClipboardHistoryId = -1;
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public synchronized int clearUnpinnedClipboardHistory() {
+        int removed = 0;
+        for (int i = clipboardHistory.size() - 1; i >= 0; i--) {
+            com.sk89q.worldedit.session.ClipboardHistoryEntry e = clipboardHistory.get(i);
+            if (!e.isPinned()) {
+                if (activeClipboardHistoryId == e.getId()) {
+                    activeClipboardHistoryId = -1;
+                }
+                clipboardHistory.remove(i);
+                removed++;
+            }
+        }
+        return removed;
+    }
+
+    public synchronized void clearClipboardHistory() {
+        clipboardHistory.clear();
+        activeClipboardHistoryId = -1;
+        nextClipboardHistoryId = 1;
     }
 
     /**

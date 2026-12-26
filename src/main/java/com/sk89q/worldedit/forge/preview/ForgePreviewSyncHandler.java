@@ -18,6 +18,7 @@ package com.sk89q.worldedit.forge.preview;
 
 import java.io.File;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +75,9 @@ import com.sk89q.worldedit.forge.ForgeWorldEdit;
 import com.sk89q.worldedit.forge.preview.net.PacketBrushAction;
 import com.sk89q.worldedit.forge.preview.net.PacketBrushClipboard;
 import com.sk89q.worldedit.forge.preview.net.PacketBrushSync;
+import com.sk89q.worldedit.forge.preview.net.PacketClipboardHistoryAction;
+import com.sk89q.worldedit.forge.preview.net.PacketClipboardHistorySync;
+import com.sk89q.worldedit.forge.preview.net.PacketClipboardThumbChunk;
 import com.sk89q.worldedit.forge.preview.net.PacketLoadSchematic;
 import com.sk89q.worldedit.forge.preview.net.PacketOpenPreviewGui;
 import com.sk89q.worldedit.forge.preview.net.PacketPreviewAction;
@@ -108,6 +112,7 @@ import com.sk89q.worldedit.regions.selector.EllipsoidRegionSelector;
 import com.sk89q.worldedit.regions.selector.ExtendingCuboidRegionSelector;
 import com.sk89q.worldedit.regions.selector.Polygonal2DRegionSelector;
 import com.sk89q.worldedit.regions.selector.SphereRegionSelector;
+import com.sk89q.worldedit.session.ClipboardHistoryEntry;
 import com.sk89q.worldedit.session.ClipboardHolder;
 import com.sk89q.worldedit.session.PreviewSyncHandler;
 import com.sk89q.worldedit.session.SchematicPreviewState;
@@ -143,6 +148,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
     private final Set<UUID> capablePlayers = ConcurrentHashMap.newKeySet();
     private final Set<UUID> dirtySelections = ConcurrentHashMap.newKeySet();
     private final Set<UUID> dirtyBrushes = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> dirtyClipboardHistory = ConcurrentHashMap.newKeySet();
     private final Map<UUID, PlayerPipeline> pipelines = new ConcurrentHashMap<UUID, PlayerPipeline>();
     private final Queue<Runnable> serverTasks = new ConcurrentLinkedQueue<Runnable>();
     private final ExecutorService executor = Executors.newSingleThreadExecutor(new ThreadFactory() {
@@ -185,6 +191,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         pipelines.clear();
         dirtySelections.clear();
         dirtyBrushes.clear();
+        dirtyClipboardHistory.clear();
         capablePlayers.clear();
     }
 
@@ -396,6 +403,17 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         }
     }
 
+    @Override
+    public void syncClipboardHistory(Player player, LocalSession session) {
+        if (player == null) {
+            return;
+        }
+        UUID uuid = player.getUniqueId();
+        if (capablePlayers.contains(uuid)) {
+            dirtyClipboardHistory.add(uuid);
+        }
+    }
+
     // ------------------------------------------------------------------ Forge Events
 
     @SubscribeEvent
@@ -431,19 +449,47 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
             }
         }
 
+        if (!dirtyClipboardHistory.isEmpty()) {
+            java.util.Iterator<UUID> it = dirtyClipboardHistory.iterator();
+            while (it.hasNext()) {
+                UUID uuid = it.next();
+                it.remove();
+                sendClipboardHistory(uuid);
+            }
+        }
+
         for (Map.Entry<UUID, PlayerPipeline> entry : pipelines.entrySet()) {
             PlayerPipeline pipeline = entry.getValue();
-            if (pipeline.outboundChunks.isEmpty()) {
+            if (pipeline.outboundChunks.isEmpty() && pipeline.outboundBrushChunks.isEmpty()
+                && pipeline.outboundThumbChunks.isEmpty()) {
                 continue;
             }
             EntityPlayerMP mp = findPlayer(entry.getKey());
             if (mp == null || mp.playerNetServerHandler == null) {
                 pipeline.outboundChunks.clear();
+                pipeline.outboundBrushChunks.clear();
+                pipeline.outboundThumbChunks.clear();
                 continue;
             }
             int sent = 0;
             while (sent < MAX_CHUNKS_PER_TICK) {
                 PacketPreviewChunk pkt = pipeline.outboundChunks.poll();
+                if (pkt == null) {
+                    break;
+                }
+                PreviewNetwork.CHANNEL.sendTo(pkt, mp);
+                sent++;
+            }
+            while (sent < MAX_CHUNKS_PER_TICK) {
+                PacketBrushClipboard pkt = pipeline.outboundBrushChunks.poll();
+                if (pkt == null) {
+                    break;
+                }
+                PreviewNetwork.CHANNEL.sendTo(pkt, mp);
+                sent++;
+            }
+            while (sent < MAX_CHUNKS_PER_TICK) {
+                PacketClipboardThumbChunk pkt = pipeline.outboundThumbChunks.poll();
                 if (pkt == null) {
                     break;
                 }
@@ -462,6 +508,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         if (capablePlayers.contains(uuid)) {
             dirtySelections.add(uuid);
             dirtyBrushes.add(uuid);
+            dirtyClipboardHistory.add(uuid);
         }
     }
 
@@ -474,11 +521,24 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         capablePlayers.remove(uuid);
         dirtySelections.remove(uuid);
         dirtyBrushes.remove(uuid);
+        dirtyClipboardHistory.remove(uuid);
         PlayerPipeline pipeline = pipelines.remove(uuid);
         if (pipeline != null) {
             pipeline.generation.incrementAndGet();
+            pipeline.brushClipboardGen.incrementAndGet();
             pipeline.outboundChunks.clear();
+            pipeline.outboundBrushChunks.clear();
+            pipeline.outboundThumbChunks.clear();
         }
+        // Session-only clipboard history resets immediately when leaving the world/server.
+        try {
+            LocalSession session = WorldEdit.getInstance()
+                .getSessionManager()
+                .findByName(event.player.getCommandSenderName());
+            if (session != null) {
+                session.clearClipboardHistory();
+            }
+        } catch (Throwable ignored) {}
     }
 
     // ------------------------------------------------------------------ C2S Packet Entry Points (Netty thread)
@@ -492,6 +552,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         handler.capablePlayers.add(uuid);
         handler.dirtySelections.add(uuid);
         handler.dirtyBrushes.add(uuid);
+        handler.dirtyClipboardHistory.add(uuid);
         handler.serverTasks.offer(() -> {
             if (activeInstance != handler) {
                 return;
@@ -577,6 +638,20 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         handler.serverTasks.offer(() -> {
             if (activeInstance == handler) {
                 handler.processBrushAction(uuid, msg);
+            }
+        });
+    }
+
+    public static void handleClipboardHistoryAction(EntityPlayerMP mp, PacketClipboardHistoryAction msg) {
+        ForgePreviewSyncHandler handler = activeInstance;
+        if (handler == null || mp == null) {
+            return;
+        }
+        final UUID uuid = mp.getUniqueID();
+        handler.capablePlayers.add(uuid);
+        handler.serverTasks.offer(() -> {
+            if (activeInstance == handler) {
+                handler.processClipboardHistoryAction(uuid, msg);
             }
         });
     }
@@ -1410,11 +1485,248 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         return null;
     }
 
+    private void sendClipboardHistory(UUID uuid) {
+        EntityPlayerMP mp = findPlayer(uuid);
+        if (mp == null || mp.playerNetServerHandler == null || !capablePlayers.contains(uuid)) {
+            return;
+        }
+        WorldEdit we = WorldEdit.getInstance();
+        Player player = wrapPlayer(mp);
+        LocalSession session = we.getSessionManager()
+            .get(player);
+        boolean canSave = hasAnyPermission(player, "worldedit.clipboard.save|worldedit.schematic.save");
+        List<PacketClipboardHistorySync.EntryMeta> metaList = new ArrayList<PacketClipboardHistorySync.EntryMeta>();
+        for (ClipboardHistoryEntry e : session.getClipboardHistory()) {
+            metaList.add(
+                new PacketClipboardHistorySync.EntryMeta(
+                    e.getId(),
+                    e.getName(),
+                    e.getSizeX(),
+                    e.getSizeY(),
+                    e.getSizeZ(),
+                    e.getNonAirCount(),
+                    e.getCreatedAtMs(),
+                    e.isFromCut(),
+                    e.isPinned()));
+        }
+        PreviewNetwork.CHANNEL
+            .sendTo(new PacketClipboardHistorySync(session.getActiveClipboardHistoryId(), canSave, metaList), mp);
+    }
+
+    private void processClipboardHistoryAction(UUID uuid, PacketClipboardHistoryAction msg) {
+        EntityPlayerMP mp = findPlayer(uuid);
+        if (mp == null || mp.playerNetServerHandler == null) {
+            return;
+        }
+        WorldEdit we = WorldEdit.getInstance();
+        Player player = wrapPlayer(mp);
+        LocalSession session = we.getSessionManager()
+            .get(player);
+        final int entryId = msg.getEntryId();
+        final boolean overwrite = (msg.getFlags() & PacketClipboardHistoryAction.FLAG_OVERWRITE) != 0;
+
+        try {
+            switch (msg.getAction()) {
+                case PacketClipboardHistoryAction.ACTION_REQUEST_SYNC:
+                    dirtyClipboardHistory.add(uuid);
+                    break;
+                case PacketClipboardHistoryAction.ACTION_REQUEST_THUMB: {
+                    ClipboardHistoryEntry entry = session.getClipboardHistoryEntry(entryId);
+                    if (entry == null || executor.isShutdown()) {
+                        return;
+                    }
+                    final ClipboardHolder snapHolder = entry.newFreshHolder();
+                    final String snapName = entry.getName();
+                    final PlayerPipeline pipeline = pipelineFor(uuid);
+                    executor.submit(() -> {
+                        try {
+                            PreviewSnapshot thumb = PreviewSnapshot
+                                .fromClipboardThumbnail(snapHolder, snapHolder.getWorldData(), snapName, entryId);
+                            byte[] encoded = PreviewSnapshotCodec.encode(thumb);
+                            final byte[][] chunks = PreviewSnapshotCodec.splitIntoChunks(encoded);
+                            serverTasks.offer(() -> {
+                                for (int i = 0; i < chunks.length; i++) {
+                                    pipeline.outboundThumbChunks
+                                        .offer(new PacketClipboardThumbChunk(entryId, i, chunks.length, chunks[i]));
+                                }
+                            });
+                        } catch (Throwable t) {
+                            logger.log(Level.FINE, "Failed to build clipboard thumbnail " + entryId, t);
+                        }
+                    });
+                    break;
+                }
+                case PacketClipboardHistoryAction.ACTION_PREVIEW_IN_WORLD: {
+                    if (!checkAnyPermission(player, PERM_PREVIEW)) return;
+                    ClipboardHistoryEntry entry = session.getClipboardHistoryEntry(entryId);
+                    if (entry == null) {
+                        player.printError("That clipboard history entry no longer exists.");
+                        dirtyClipboardHistory.add(uuid);
+                        return;
+                    }
+                    session.setClipboard(entry.newFreshHolder());
+                    session.setClipboardName(entry.getName());
+                    session.setActiveClipboardHistoryId(entry.getId());
+                    PreviewCommands.activateAtDefaultAnchor(we, player, session, entry.getName());
+                    openPreviewGui(player, PreviewSyncHandler.GUI_CONTROL);
+                    dirtyClipboardHistory.add(uuid);
+                    break;
+                }
+                case PacketClipboardHistoryAction.ACTION_USE_AS_BRUSH: {
+                    ClipboardHistoryEntry entry = session.getClipboardHistoryEntry(entryId);
+                    if (entry == null) {
+                        player.printError("That clipboard history entry no longer exists.");
+                        dirtyClipboardHistory.add(uuid);
+                        return;
+                    }
+                    session.setClipboard(entry.newFreshHolder());
+                    session.setClipboardName(entry.getName());
+                    session.setActiveClipboardHistoryId(entry.getId());
+                    dirtyClipboardHistory.add(uuid);
+                    openPreviewGui(player, PreviewSyncHandler.GUI_BRUSH);
+                    break;
+                }
+                case PacketClipboardHistoryAction.ACTION_RENAME_ENTRY:
+                    session.renameClipboardHistoryEntry(entryId, msg.getText());
+                    dirtyClipboardHistory.add(uuid);
+                    break;
+                case PacketClipboardHistoryAction.ACTION_TOGGLE_PIN:
+                    session.togglePinClipboardHistoryEntry(entryId);
+                    dirtyClipboardHistory.add(uuid);
+                    break;
+                case PacketClipboardHistoryAction.ACTION_DELETE_ENTRY:
+                    session.removeClipboardHistoryEntry(entryId);
+                    dirtyClipboardHistory.add(uuid);
+                    break;
+                case PacketClipboardHistoryAction.ACTION_CLEAR_UNPINNED: {
+                    int removed = session.clearUnpinnedClipboardHistory();
+                    dirtyClipboardHistory.add(uuid);
+                    player.print("Cleared " + removed + " unpinned clipboard history item(s).");
+                    break;
+                }
+                case PacketClipboardHistoryAction.ACTION_SAVE_SCHEMATIC: {
+                    if (!checkAnyPermission(player, "worldedit.clipboard.save|worldedit.schematic.save")) return;
+                    if (we.getOperationScheduler()
+                        .hasPendingWork(uuid)) {
+                        player.printError(OperationScheduler.STILL_RUNNING);
+                        return;
+                    }
+                    String targetName = msg.getText()
+                        .trim();
+                    if (targetName.isEmpty()) {
+                        player.printError("Enter a schematic name first.");
+                        return;
+                    }
+                    ClipboardHolder saveHolder;
+                    if (entryId >= 0) {
+                        ClipboardHistoryEntry entry = session.getClipboardHistoryEntry(entryId);
+                        if (entry == null) {
+                            player.printError("That clipboard history entry no longer exists.");
+                            dirtyClipboardHistory.add(uuid);
+                            return;
+                        }
+                        saveHolder = entry.newFreshHolder();
+                    } else {
+                        ClipboardHolder current = session.getClipboard();
+                        // Always save raw copied clipboard without baking preview rotations/flips.
+                        saveHolder = new ClipboardHolder(current.getClipboard(), current.getWorldData());
+                    }
+                    final File saveFile = SchematicCommands.resolveSchematicSaveFile(we, player, targetName);
+                    if (saveFile.exists() && !overwrite) {
+                        player.printError(
+                            "Schematic '" + targetName + "' already exists. Click Overwrite to replace it.");
+                        processSchematicListRequest(uuid);
+                        return;
+                    }
+                    if (executor.isShutdown()) {
+                        return;
+                    }
+                    final String displaySaveName = saveFile.getName();
+                    executor.submit(() -> {
+                        try {
+                            final boolean extended = SchematicCommands
+                                .writeClipboardToFile(saveHolder, saveFile, false);
+                            serverTasks.offer(() -> {
+                                EntityPlayerMP target = findPlayer(uuid);
+                                if (target == null || target.playerNetServerHandler == null) {
+                                    return;
+                                }
+                                Player p = wrapPlayer(target);
+                                p.print("Saved '" + displaySaveName + "'!");
+                                if (extended) {
+                                    p.printError(
+                                        displaySaveName + " has block/item IDs above 65535 (EndlessIDs required).");
+                                }
+                                processSchematicListRequest(uuid);
+                            });
+                        } catch (Throwable t) {
+                            logger.log(Level.WARNING, "Failed to save schematic " + displaySaveName, t);
+                            final String err = t.getMessage() != null ? t.getMessage()
+                                : t.getClass()
+                                    .getSimpleName();
+                            serverTasks.offer(() -> {
+                                EntityPlayerMP target = findPlayer(uuid);
+                                if (target != null && target.playerNetServerHandler != null) {
+                                    wrapPlayer(target).printError("Failed to save schematic: " + err);
+                                }
+                            });
+                        }
+                    });
+                    break;
+                }
+                case PacketClipboardHistoryAction.ACTION_RENAME_SCHEMATIC: {
+                    if (!checkAnyPermission(player, "worldedit.clipboard.save|worldedit.schematic.save")) return;
+                    String oldName = msg.getText()
+                        .trim();
+                    String newName = msg.getText2()
+                        .trim();
+                    if (oldName.isEmpty() || newName.isEmpty()) {
+                        player.printError("Enter a valid new schematic name.");
+                        return;
+                    }
+                    try {
+                        SchematicCommands.FileOpStatus status = SchematicCommands
+                            .renameSchematicFile(we, player, oldName, newName, overwrite);
+                        switch (status) {
+                            case OK:
+                                player.print("Renamed '" + oldName + "' to '" + newName + "'.");
+                                processSchematicListRequest(uuid);
+                                break;
+                            case ALREADY_EXISTS:
+                                player.printError(
+                                    "Schematic '" + newName + "' already exists. Click Overwrite to replace it.");
+                                processSchematicListRequest(uuid);
+                                break;
+                            case SAME_FILE:
+                                player.print("Name is unchanged.");
+                                break;
+                            case NOT_FOUND:
+                                player.printError("Schematic '" + oldName + "' was not found.");
+                                processSchematicListRequest(uuid);
+                                break;
+                            default:
+                                player.printError("Could not rename schematic.");
+                                break;
+                        }
+                    } catch (java.io.IOException e) {
+                        player.printError("Failed to rename schematic: " + e.getMessage());
+                    }
+                    break;
+                }
+                default:
+                    break;
+            }
+        } catch (WorldEditException e) {
+            player.printError(describeError(e));
+        }
+    }
+
     private static final class PlayerPipeline {
 
         private final AtomicInteger generation = new AtomicInteger();
         private final AtomicInteger brushClipboardGen = new AtomicInteger();
         private final Queue<PacketPreviewChunk> outboundChunks = new ArrayDeque<PacketPreviewChunk>();
         private final Queue<PacketBrushClipboard> outboundBrushChunks = new ArrayDeque<PacketBrushClipboard>();
+        private final Queue<PacketClipboardThumbChunk> outboundThumbChunks = new ArrayDeque<PacketClipboardThumbChunk>();
     }
 }

@@ -31,6 +31,7 @@ import com.sk89q.worldedit.forge.WorldEditConfig;
 import com.sk89q.worldedit.forge.gui.ClientBlockCatalog.ResolvedToken;
 import com.sk89q.worldedit.forge.preview.BrushSnapshot;
 import com.sk89q.worldedit.forge.preview.client.ClientBrushManager;
+import com.sk89q.worldedit.forge.preview.client.ClientClipboardManager;
 import com.sk89q.worldedit.forge.preview.client.ClientPreviewManager;
 import com.sk89q.worldedit.forge.preview.client.ClientSelectionManager;
 import com.sk89q.worldedit.forge.preview.net.PacketBrushAction;
@@ -38,8 +39,8 @@ import com.sk89q.worldedit.session.PreviewSyncHandler;
 
 /**
  * Advanced left-side Brush configurator and live preview control panel unified under the {@code V} key alongside
- * Schematic and Shapes / Wand tabs. Features live GTNH block icons, a full searchable block picker, plain-English
- * target mask presets, and Clipboard brush flags.
+ * Schematic, Clipboard, and Shapes / Wand tabs. Features live GTNH block icons, a full searchable block picker,
+ * plain-English target mask presets, and Clipboard brush flags.
  */
 public class GuiBrushControl extends GuiScreen {
 
@@ -49,6 +50,7 @@ public class GuiBrushControl extends GuiScreen {
     private static final int BTN_TAB_SCHEMATIC = 1;
     private static final int BTN_TAB_SHAPES = 2;
     private static final int BTN_TAB_BRUSH = 3;
+    private static final int BTN_TAB_CLIPBOARD = 4;
 
     private static final int BTN_TYPE_SPHERE = 10;
     private static final int BTN_TYPE_CYL = 11;
@@ -167,10 +169,17 @@ public class GuiBrushControl extends GuiScreen {
             }
         }
 
-        // Top 3-tab bar: [Schematic] | [Shapes] | [Brush]
-        this.buttonList.add(new GuiButton(BTN_TAB_SCHEMATIC, x0, panelTop + 5, 75, 16, "Schematic"));
-        this.buttonList.add(new GuiButton(BTN_TAB_SHAPES, x0 + 78, panelTop + 5, 75, 16, "Shapes"));
-        GuiButton tabBrush = new GuiButton(BTN_TAB_BRUSH, x0 + 156, panelTop + 5, 76, 16, "\u00a76Brush");
+        if (ClientClipboardManager.getInstance()
+            .consumePendingBrushClipboardTab()) {
+            selectedKind = BrushSnapshot.KIND_CLIPBOARD;
+            eraseMode = false;
+        }
+
+        // Top 4-tab bar: [Schem] | [Clip] | [Shapes] | [Brush]
+        this.buttonList.add(new GuiButton(BTN_TAB_SCHEMATIC, x0, panelTop + 5, 55, 16, "Schem"));
+        this.buttonList.add(new GuiButton(BTN_TAB_CLIPBOARD, x0 + 58, panelTop + 5, 50, 16, "Clip"));
+        this.buttonList.add(new GuiButton(BTN_TAB_SHAPES, x0 + 111, panelTop + 5, 59, 16, "Shapes"));
+        GuiButton tabBrush = new GuiButton(BTN_TAB_BRUSH, x0 + 173, panelTop + 5, 59, 16, "\u00a76Brush");
         tabBrush.enabled = false;
         this.buttonList.add(tabBrush);
 
@@ -476,6 +485,9 @@ public class GuiBrushControl extends GuiScreen {
                 } else {
                     previewMgr.openGui(PreviewSyncHandler.GUI_BROWSER);
                 }
+                return;
+            case BTN_TAB_CLIPBOARD:
+                previewMgr.openGui(PreviewSyncHandler.GUI_CLIPBOARD);
                 return;
             case BTN_TAB_SHAPES:
                 previewMgr.openGui(PreviewSyncHandler.GUI_SHAPES);
