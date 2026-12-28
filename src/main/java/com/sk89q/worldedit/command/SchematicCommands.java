@@ -26,6 +26,8 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -194,6 +196,8 @@ public final class SchematicCommands {
                     }
                     session.setClipboard(new ClipboardHolder(reading.getResult(), worldData));
                     session.setClipboardName(filename);
+                    session.setActiveClipboardHistoryId(-1);
+                    worldEdit.notifyClipboardHistoryChanged(player, session);
                     try {
                         log.info(player.getName() + " loaded " + f.getCanonicalPath());
                     } catch (IOException ignored) {}
@@ -319,6 +323,118 @@ public final class SchematicCommands {
                 closer.close();
             } catch (IOException ignored) {}
         }
+    }
+
+    public enum FileOpStatus {
+        OK,
+        ALREADY_EXISTS,
+        NOT_FOUND,
+        SAME_FILE,
+        NO_PERMISSION,
+        INVALID_NAME,
+        ERROR
+    }
+
+    public static File resolveSchematicSaveFile(WorldEdit worldEdit, Player player, String filename)
+        throws FilenameException {
+        LocalConfiguration config = worldEdit.getConfiguration();
+        File dir = worldEdit.getWorkingDirectoryFile(config.saveDir);
+        return worldEdit.getSafeSaveFile(player, dir, filename, "schematic", "schematic");
+    }
+
+    /**
+     * Writes a clipboard holder to a {@code .schematic} file. When {@code bakeTransform} is {@code false}, the
+     * underlying clipboard is always saved exactly as copied (ignoring any preview rotation or flip).
+     *
+     * @return {@code true} if extended block/item IDs above 65535 were written
+     */
+    public static boolean writeClipboardToFile(ClipboardHolder holder, File targetFile, boolean bakeTransform)
+        throws IOException {
+        Clipboard clipboard = holder.getClipboard();
+        Transform transform = holder.getTransform();
+        Clipboard target;
+        if (bakeTransform && !transform.isIdentity()) {
+            FlattenedClipboardTransform result = FlattenedClipboardTransform
+                .transform(clipboard, transform, holder.getWorldData());
+            target = new BlockArrayClipboard(result.getTransformedRegion());
+            target.setOrigin(clipboard.getOrigin());
+            try {
+                Operations.completeLegacy(result.copyTo(target));
+            } catch (WorldEditException e) {
+                throw new IOException("Failed to bake clipboard transform", e);
+            }
+        } else {
+            target = clipboard;
+        }
+
+        File parent = targetFile.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            throw new IOException("Could not create folder for schematics!");
+        }
+
+        File tempFile = new File(parent, targetFile.getName() + ".tmp");
+        boolean extended;
+        boolean moved = false;
+        Closer closer = Closer.create();
+        try {
+            try {
+                FileOutputStream fos = closer.register(new FileOutputStream(tempFile));
+                BufferedOutputStream bos = closer.register(new BufferedOutputStream(fos));
+                ClipboardWriter writer = closer.register(ClipboardFormat.SCHEMATIC.getWriter(bos));
+                writer.write(target, holder.getWorldData());
+                extended = writer.usesExtendedIds();
+            } finally {
+                try {
+                    closer.close();
+                } catch (IOException ignored) {}
+            }
+
+            try {
+                Files.move(
+                    tempFile.toPath(),
+                    targetFile.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException atomicFallback) {
+                Files.move(tempFile.toPath(), targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+            moved = true;
+            return extended;
+        } finally {
+            if (!moved && tempFile.exists()) {
+                // Best-effort cleanup of partial temp file on write/move failure.
+                // noinspection ResultOfMethodCallIgnored
+                tempFile.delete();
+            }
+        }
+    }
+
+    public static FileOpStatus renameSchematicFile(WorldEdit worldEdit, Player player, String oldName, String newName,
+        boolean overwrite) throws FilenameException, IOException {
+        LocalConfiguration config = worldEdit.getConfiguration();
+        File dir = worldEdit.getWorkingDirectoryFile(config.saveDir);
+        File oldFile = worldEdit.getSafeOpenFile(player, dir, oldName, "schematic", "schematic");
+        if (!oldFile.exists() || !oldFile.isFile()) {
+            return FileOpStatus.NOT_FOUND;
+        }
+        File newFile = worldEdit.getSafeSaveFile(player, dir, newName, "schematic", "schematic");
+        if (oldFile.getCanonicalFile()
+            .equals(newFile.getCanonicalFile())) {
+            return FileOpStatus.SAME_FILE;
+        }
+        if (newFile.exists() && !overwrite) {
+            return FileOpStatus.ALREADY_EXISTS;
+        }
+        File parent = newFile.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            return FileOpStatus.ERROR;
+        }
+        if (overwrite) {
+            Files.move(oldFile.toPath(), newFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } else {
+            Files.move(oldFile.toPath(), newFile.toPath());
+        }
+        return FileOpStatus.OK;
     }
 
     private static void delete(Player player, String filename) throws WorldEditException {

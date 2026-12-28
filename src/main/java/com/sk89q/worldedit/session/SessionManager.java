@@ -287,6 +287,32 @@ public class SessionManager {
         sessions.clear();
     }
 
+    /**
+     * Clears the session-only clipboard history for the given player UUID if a session is currently loaded.
+     *
+     * @param ownerId the player UUID
+     */
+    public synchronized void clearClipboardHistory(UUID ownerId) {
+        if (ownerId == null) {
+            return;
+        }
+        SessionHolder stored = sessions.get(ownerId);
+        if (stored != null && stored.session != null) {
+            stored.session.clearClipboardHistory();
+        }
+    }
+
+    /**
+     * Clears the session-only clipboard history for every loaded session (called on server stop / world exit).
+     */
+    public synchronized void clearAllClipboardHistories() {
+        for (SessionHolder stored : sessions.values()) {
+            if (stored != null && stored.session != null) {
+                stored.session.clearClipboardHistory();
+            }
+        }
+    }
+
     @Subscribe
     public void onConfigurationLoad(ConfigurationLoadEvent event) {
         LocalConfiguration config = event.getConfiguration();

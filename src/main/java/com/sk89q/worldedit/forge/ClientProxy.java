@@ -20,12 +20,15 @@ import net.minecraftforge.common.MinecraftForge;
 
 import com.sk89q.worldedit.forge.preview.client.BrushRenderer;
 import com.sk89q.worldedit.forge.preview.client.ClientBrushManager;
+import com.sk89q.worldedit.forge.preview.client.ClientClipboardManager;
 import com.sk89q.worldedit.forge.preview.client.ClientPreviewManager;
 import com.sk89q.worldedit.forge.preview.client.ClientSelectionManager;
 import com.sk89q.worldedit.forge.preview.client.PreviewRenderer;
 import com.sk89q.worldedit.forge.preview.client.SelectionRenderer;
 import com.sk89q.worldedit.forge.preview.net.PacketBrushClipboard;
 import com.sk89q.worldedit.forge.preview.net.PacketBrushSync;
+import com.sk89q.worldedit.forge.preview.net.PacketClipboardHistorySync;
+import com.sk89q.worldedit.forge.preview.net.PacketClipboardThumbChunk;
 import com.sk89q.worldedit.forge.preview.net.PacketOpenPreviewGui;
 import com.sk89q.worldedit.forge.preview.net.PacketPreviewAnchor;
 import com.sk89q.worldedit.forge.preview.net.PacketPreviewChunk;
@@ -51,6 +54,9 @@ public class ClientProxy extends CommonProxy {
         FMLCommonHandler.instance()
             .bus()
             .register(ClientBrushManager.getInstance());
+        FMLCommonHandler.instance()
+            .bus()
+            .register(ClientClipboardManager.getInstance());
         MinecraftForge.EVENT_BUS.register(new PreviewRenderer());
         MinecraftForge.EVENT_BUS.register(new SelectionRenderer());
         MinecraftForge.EVENT_BUS.register(new BrushRenderer());
@@ -96,6 +102,18 @@ public class ClientProxy extends CommonProxy {
     public void onBrushClipboardPacket(PacketBrushClipboard packet) {
         ClientBrushManager.getInstance()
             .handleBrushClipboard(packet);
+    }
+
+    @Override
+    public void onClipboardHistorySyncPacket(PacketClipboardHistorySync packet) {
+        ClientClipboardManager.getInstance()
+            .handleHistorySync(packet);
+    }
+
+    @Override
+    public void onClipboardThumbChunkPacket(PacketClipboardThumbChunk packet) {
+        ClientClipboardManager.getInstance()
+            .handleThumbChunk(packet);
     }
 
 }

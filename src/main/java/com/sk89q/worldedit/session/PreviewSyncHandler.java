@@ -29,6 +29,7 @@ public interface PreviewSyncHandler {
     int GUI_CONTROL = 2;
     int GUI_SHAPES = 3;
     int GUI_BRUSH = 4;
+    int GUI_CLIPBOARD = 5;
 
     PreviewSyncHandler NOOP = new PreviewSyncHandler() {
 
@@ -49,6 +50,9 @@ public interface PreviewSyncHandler {
 
         @Override
         public void syncBrushes(Player player, LocalSession session) {}
+
+        @Override
+        public void syncClipboardHistory(Player player, LocalSession session) {}
     };
 
     void syncFullPreview(Player player, LocalSession session);
@@ -62,4 +66,6 @@ public interface PreviewSyncHandler {
     void syncSelection(Player player, LocalSession session);
 
     void syncBrushes(Player player, LocalSession session);
+
+    void syncClipboardHistory(Player player, LocalSession session);
 }

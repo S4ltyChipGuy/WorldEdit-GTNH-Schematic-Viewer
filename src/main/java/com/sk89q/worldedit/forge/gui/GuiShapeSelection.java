@@ -45,6 +45,7 @@ public class GuiShapeSelection extends GuiScreen {
     private static final int BTN_TAB_SCHEMATIC = 1;
     private static final int BTN_TAB_SHAPES = 2;
     private static final int BTN_TAB_BRUSH = 3;
+    private static final int BTN_TAB_CLIPBOARD = 4;
 
     private static final int BTN_MODE_CUBOID = 10;
     private static final int BTN_MODE_EXTEND = 11;
@@ -94,12 +95,14 @@ public class GuiShapeSelection extends GuiScreen {
 
         int x0 = panelLeft + 8;
 
-        // Top tab bar: [Schematic] | [Shapes] | [Brush]
-        GuiButton tabSchem = new GuiButton(BTN_TAB_SCHEMATIC, x0, panelTop + 6, 66, 16, "Schematic");
-        GuiButton tabShapes = new GuiButton(BTN_TAB_SHAPES, x0 + 70, panelTop + 6, 66, 16, "\u00a7bShapes");
+        // Top tab bar: [Schem] | [Clip] | [Shapes] | [Brush]
+        GuiButton tabSchem = new GuiButton(BTN_TAB_SCHEMATIC, x0, panelTop + 6, 49, 16, "Schem");
+        GuiButton tabClip = new GuiButton(BTN_TAB_CLIPBOARD, x0 + 52, panelTop + 6, 47, 16, "Clip");
+        GuiButton tabShapes = new GuiButton(BTN_TAB_SHAPES, x0 + 102, panelTop + 6, 54, 16, "\u00a7bShapes");
         tabShapes.enabled = false;
-        GuiButton tabBrush = new GuiButton(BTN_TAB_BRUSH, x0 + 140, panelTop + 6, 68, 16, "Brush");
+        GuiButton tabBrush = new GuiButton(BTN_TAB_BRUSH, x0 + 159, panelTop + 6, 49, 16, "Brush");
         this.buttonList.add(tabSchem);
+        this.buttonList.add(tabClip);
         this.buttonList.add(tabShapes);
         this.buttonList.add(tabBrush);
 
@@ -212,6 +215,9 @@ public class GuiShapeSelection extends GuiScreen {
                 } else {
                     previewMgr.openGui(PreviewSyncHandler.GUI_BROWSER);
                 }
+                return;
+            case BTN_TAB_CLIPBOARD:
+                previewMgr.openGui(PreviewSyncHandler.GUI_CLIPBOARD);
                 return;
             case BTN_TAB_BRUSH:
                 previewMgr.openGui(PreviewSyncHandler.GUI_BRUSH);

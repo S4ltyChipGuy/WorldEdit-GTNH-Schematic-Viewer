@@ -80,8 +80,10 @@ public abstract class LocalConfiguration {
     public boolean allowSymlinks = false;
     public boolean autoPreviewOnLoad = true;
     public boolean autoPreviewOnCopy = true;
-    public int maxPreviewBlocks = 33554432;
+    public int maxPreviewBlocks = 67108864;
     public int previewDefaultOpacity = 70;
+    public int maxClipboardHistory = 15;
+    public int maxClipboardHistoryBlocks = 16777216;
     public boolean enableNativeCui = true;
     public boolean autoHideIfExternalCui = true;
     public boolean liveCursorPreview = true;
