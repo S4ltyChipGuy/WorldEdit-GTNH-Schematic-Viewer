@@ -736,7 +736,7 @@ public final class PreviewSnapshot {
                         if (mid != null && mid.getId() != 0) {
                             found = mid;
                         } else {
-                            int scanStep = step > 6 ? 2 : 1;
+                            int scanStep = Math.max(1, step / 4);
                             scan: for (int sy = y0; sy < y1; sy += scanStep) {
                                 for (int sz = z0; sz < z1; sz += scanStep) {
                                     for (int sx = x0; sx < x1; sx += scanStep) {

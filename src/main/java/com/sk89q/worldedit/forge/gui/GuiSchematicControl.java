@@ -94,12 +94,15 @@ public class GuiSchematicControl extends GuiScreen {
     private GuiButton saveConfirmBtn;
     private GuiButton saveCancelBtn;
     private boolean saveMode = false;
+    private String armedOverwriteTarget = null;
 
     @Override
     @SuppressWarnings("unchecked")
     public void initGui() {
         Keyboard.enableRepeatEvents(true);
         this.buttonList.clear();
+        saveMode = false;
+        armedOverwriteTarget = null;
         panelLeft = 6;
         panelTop = Math.max(4, (this.height - PANEL_HEIGHT) / 2);
 
@@ -360,16 +363,18 @@ public class GuiSchematicControl extends GuiScreen {
                 PreviewSnapshot active = manager.getActiveSnapshot();
                 if (active != null && saveField != null) {
                     saveMode = true;
+                    armedOverwriteTarget = null;
                     saveField.setText(ClientClipboardManager.sanitizeSuggestedName(active.getName()));
                     saveField.setFocused(true);
                 }
                 break;
             }
             case BTN_SAVE_CONFIRM:
-                submitSave();
+                submitSave(false);
                 break;
             case BTN_SAVE_CANCEL:
                 saveMode = false;
+                armedOverwriteTarget = null;
                 if (saveField != null) saveField.setFocused(false);
                 break;
             default:
@@ -378,9 +383,10 @@ public class GuiSchematicControl extends GuiScreen {
         syncLabels();
     }
 
-    private void submitSave() {
+    private void submitSave(boolean fromEnter) {
         if (saveField == null) {
             saveMode = false;
+            armedOverwriteTarget = null;
             return;
         }
         String name = saveField.getText()
@@ -388,11 +394,18 @@ public class GuiSchematicControl extends GuiScreen {
         if (name.isEmpty()) {
             return;
         }
-        boolean overwrite = ClientClipboardManager.getInstance()
-            .schematicExists(name);
-        ClientClipboardManager.getInstance()
-            .saveSchematic(-1, name, overwrite);
+        ClientClipboardManager clipMgr = ClientClipboardManager.getInstance();
+        boolean overwrite = clipMgr.schematicExists(name);
+        if (overwrite && fromEnter) {
+            String norm = ClientClipboardManager.normalizeSchemName(name);
+            if (!norm.equals(armedOverwriteTarget)) {
+                armedOverwriteTarget = norm;
+                return;
+            }
+        }
+        clipMgr.saveSchematic(-1, name, overwrite);
         saveMode = false;
+        armedOverwriteTarget = null;
         saveField.setFocused(false);
     }
 
@@ -409,16 +422,21 @@ public class GuiSchematicControl extends GuiScreen {
         if (saveMode && saveField != null) {
             if (keyCode == Keyboard.KEY_ESCAPE) {
                 saveMode = false;
+                armedOverwriteTarget = null;
                 saveField.setFocused(false);
                 syncLabels();
                 return;
             }
             if (keyCode == Keyboard.KEY_RETURN || keyCode == Keyboard.KEY_NUMPADENTER) {
-                submitSave();
+                submitSave(true);
                 syncLabels();
                 return;
             }
+            String before = saveField.getText();
             saveField.textboxKeyTyped(typedChar, keyCode);
+            if (!before.equals(saveField.getText())) {
+                armedOverwriteTarget = null;
+            }
             syncLabels();
             return;
         }
@@ -492,9 +510,24 @@ public class GuiSchematicControl extends GuiScreen {
             saveField.drawTextBox();
         }
 
-        String footer = isShiftKeyDown() ? "\u00a7eShift active: x10 step  |  Save = raw copy"
-            : "Shift: x10 step  |  Save = raw copy";
-        drawCenteredString(this.fontRendererObj, footer, panelLeft + PANEL_WIDTH / 2, yBase + 218, 0x999999);
+        String footer;
+        if (saveMode) {
+            String txt = saveField != null ? saveField.getText()
+                .trim() : "";
+            boolean exists = !txt.isEmpty() && ClientClipboardManager.getInstance()
+                .schematicExists(txt);
+            footer = exists ? "\u00a7cFile exists! Click Overwrite! or Enter again"
+                : "\u00a7eSave raw copy (.schematic) \u2014 Enter / Esc";
+        } else {
+            footer = isShiftKeyDown() ? "\u00a7eShift active: x10 step  |  Save = raw copy"
+                : "Shift: x10 step  |  Save = raw copy";
+        }
+        drawCenteredString(
+            this.fontRendererObj,
+            this.fontRendererObj.trimStringToWidth(footer, PANEL_WIDTH - 12),
+            panelLeft + PANEL_WIDTH / 2,
+            yBase + 218,
+            0x999999);
 
         super.drawScreen(mouseX, mouseY, partialTicks);
     }

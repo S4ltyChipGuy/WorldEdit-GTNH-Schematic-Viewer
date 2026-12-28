@@ -32,11 +32,13 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import com.sk89q.worldedit.BlockVector;
 import com.sk89q.worldedit.LocalConfiguration;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.Vector;
@@ -50,6 +52,7 @@ import com.sk89q.worldedit.extent.clipboard.BlockArrayClipboard;
 import com.sk89q.worldedit.extent.clipboard.Clipboard;
 import com.sk89q.worldedit.extent.clipboard.io.ClipboardFormat;
 import com.sk89q.worldedit.extent.clipboard.io.ClipboardReader;
+import com.sk89q.worldedit.forge.preview.client.ClientClipboardManager;
 import com.sk89q.worldedit.forge.preview.net.PacketClipboardHistoryAction;
 import com.sk89q.worldedit.forge.preview.net.PacketClipboardHistorySync;
 import com.sk89q.worldedit.forge.preview.net.PacketClipboardHistorySync.EntryMeta;
@@ -58,6 +61,10 @@ import com.sk89q.worldedit.math.transform.AffineTransform;
 import com.sk89q.worldedit.regions.CuboidRegion;
 import com.sk89q.worldedit.session.ClipboardHistoryEntry;
 import com.sk89q.worldedit.session.ClipboardHolder;
+import com.sk89q.worldedit.session.SessionKey;
+import com.sk89q.worldedit.session.SessionManager;
+import com.sk89q.worldedit.session.SessionOwner;
+import com.sk89q.worldedit.util.eventbus.EventBus;
 import com.sk89q.worldedit.world.registry.LegacyWorldData;
 import com.sk89q.worldedit.world.registry.WorldData;
 
@@ -403,5 +410,112 @@ public class ClipboardHistoryTest {
         assertEquals(FileOpStatus.OK, SchematicCommands.renameSchematicFile(we, player, "gamma", "beta", true));
         assertFalse(new File(schemDir, "gamma.schematic").exists());
         assertTrue(existing.exists());
+    }
+
+    @Test
+    public void testSessionManagerClearsClipboardHistories() throws Exception {
+        LocalConfiguration config = new LocalConfiguration() {
+
+            @Override
+            public void load() {}
+        };
+        WorldEdit we = mock(WorldEdit.class);
+        when(we.getEventBus()).thenReturn(new EventBus());
+        when(we.getConfiguration()).thenReturn(config);
+        SessionManager manager = new SessionManager(we);
+
+        UUID u1 = UUID.randomUUID();
+        UUID u2 = UUID.randomUUID();
+        SessionKey k1 = mock(SessionKey.class);
+        SessionKey k2 = mock(SessionKey.class);
+        when(k1.getUniqueId()).thenReturn(u1);
+        when(k1.isActive()).thenReturn(true);
+        when(k1.getName()).thenReturn("PlayerOne");
+        when(k2.getUniqueId()).thenReturn(u2);
+        when(k2.isActive()).thenReturn(true);
+        when(k2.getName()).thenReturn("PlayerTwo");
+
+        SessionOwner o1 = mock(SessionOwner.class);
+        SessionOwner o2 = mock(SessionOwner.class);
+        when(o1.getSessionKey()).thenReturn(k1);
+        when(o2.getSessionKey()).thenReturn(k2);
+
+        LocalSession s1 = manager.get(o1);
+        LocalSession s2 = manager.get(o2);
+        s1.recordClipboardCopy(makeHolder(2, 2, 2, new BaseBlock(1, 0)), "S1", false, 10, 0);
+        s2.recordClipboardCopy(makeHolder(2, 2, 2, new BaseBlock(2, 0)), "S2", false, 10, 0);
+        assertEquals(
+            1,
+            s1.getClipboardHistory()
+                .size());
+        assertEquals(
+            1,
+            s2.getClipboardHistory()
+                .size());
+
+        manager.clearClipboardHistory(u1);
+        assertTrue(
+            s1.getClipboardHistory()
+                .isEmpty());
+        assertEquals(
+            1,
+            s2.getClipboardHistory()
+                .size());
+
+        manager.clearClipboardHistory(null);
+        manager.clearClipboardHistory(UUID.randomUUID());
+        assertEquals(
+            1,
+            s2.getClipboardHistory()
+                .size());
+
+        manager.clearAllClipboardHistories();
+        assertTrue(
+            s2.getClipboardHistory()
+                .isEmpty());
+    }
+
+    @Test
+    public void testThumbnailHuge600Downsampled() {
+        WorldData wd = LegacyWorldData.getInstance();
+        CuboidRegion region = new CuboidRegion(new Vector(0, 0, 0), new Vector(599, 119, 599));
+        Clipboard huge = mock(Clipboard.class);
+        when(huge.getRegion()).thenReturn(region);
+        when(huge.getDimensions()).thenReturn(new Vector(600, 120, 600));
+        BaseBlock stone = new BaseBlock(1, 0);
+        BaseBlock air = new BaseBlock(0, 0);
+        when(huge.getBlock(any(Vector.class))).thenAnswer(inv -> {
+            Vector v = inv.getArgument(0);
+            return (v.getBlockX() % 26 == 0 || (v.getBlockY() == 58 && v.getBlockZ() == 58)) ? stone : air;
+        });
+        when(huge.getBlock(any(BlockVector.class))).thenAnswer(inv -> {
+            BlockVector v = inv.getArgument(0);
+            return (v.getBlockX() % 26 == 0 || (v.getBlockY() == 58 && v.getBlockZ() == 58)) ? stone : air;
+        });
+
+        ClipboardHolder holder = new ClipboardHolder(huge, wd);
+        PreviewSnapshot thumb = PreviewSnapshot.fromClipboardThumbnail(holder, wd, "Huge600", 12);
+
+        assertTrue(thumb.getSizeX() <= PreviewSnapshot.THUMBNAIL_MAX_DIM);
+        assertTrue(thumb.getSizeY() <= PreviewSnapshot.THUMBNAIL_MAX_DIM);
+        assertTrue(thumb.getSizeZ() <= PreviewSnapshot.THUMBNAIL_MAX_DIM);
+        assertTrue(thumb.getNonAirBlockCount() > 0);
+    }
+
+    @Test
+    public void testClientNameNormalizationAndSanitization() {
+        assertEquals("", ClientClipboardManager.normalizeSchemName(null));
+        assertEquals("", ClientClipboardManager.normalizeSchemName("   "));
+        assertEquals("folder/my_base", ClientClipboardManager.normalizeSchemName("Folder\\My_Base.SCHEMATIC"));
+        assertEquals("castle", ClientClipboardManager.normalizeSchemName("  Castle.schematic "));
+
+        assertEquals("my_copy", ClientClipboardManager.sanitizeSuggestedName(null));
+        assertEquals("my_copy", ClientClipboardManager.sanitizeSuggestedName("   "));
+        assertEquals("my_copy", ClientClipboardManager.sanitizeSuggestedName("///___"));
+        assertEquals("Copy_10x5x8", ClientClipboardManager.sanitizeSuggestedName("Copy (10x5x8)"));
+        assertEquals(
+            40,
+            ClientClipboardManager.sanitizeSuggestedName("abcdefghijklmnopqrstuvwxyz_0123456789_ABCDEFGHIJK")
+                .length());
     }
 }

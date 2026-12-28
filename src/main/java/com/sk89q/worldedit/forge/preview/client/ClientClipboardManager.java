@@ -78,7 +78,7 @@ public class ClientClipboardManager {
     private List<PacketClipboardHistorySync.EntryMeta> entries = Collections.emptyList();
     private int historyVersion = 0;
     private int thumbVersion = 0;
-    private boolean pendingBrushClipboardTab = false;
+    private long pendingBrushClipboardTabUntilMs = 0L;
 
     private ClientClipboardManager() {}
 
@@ -111,7 +111,7 @@ public class ClientClipboardManager {
         requestedThumbs.clear();
         entries = Collections.emptyList();
         activeId = -1;
-        pendingBrushClipboardTab = false;
+        pendingBrushClipboardTabUntilMs = 0L;
         historyVersion++;
         thumbVersion++;
     }
@@ -209,9 +209,9 @@ public class ClientClipboardManager {
     }
 
     public boolean consumePendingBrushClipboardTab() {
-        boolean v = pendingBrushClipboardTab;
-        pendingBrushClipboardTab = false;
-        return v;
+        long until = pendingBrushClipboardTabUntilMs;
+        pendingBrushClipboardTabUntilMs = 0L;
+        return until > 0L && System.currentTimeMillis() <= until;
     }
 
     public boolean schematicExists(String candidateName) {
@@ -279,6 +279,8 @@ public class ClientClipboardManager {
     }
 
     public void previewInWorld(int entryId) {
+        ClientPreviewManager.getInstance()
+            .beginAwaitingPreview("Loading clipboard preview...");
         PreviewNetwork.CHANNEL.sendToServer(
             new PacketClipboardHistoryAction(
                 PacketClipboardHistoryAction.ACTION_PREVIEW_IN_WORLD,
@@ -289,7 +291,7 @@ public class ClientClipboardManager {
     }
 
     public void useAsBrush(int entryId) {
-        pendingBrushClipboardTab = true;
+        pendingBrushClipboardTabUntilMs = System.currentTimeMillis() + 5000L;
         PreviewNetwork.CHANNEL.sendToServer(
             new PacketClipboardHistoryAction(
                 PacketClipboardHistoryAction.ACTION_USE_AS_BRUSH,

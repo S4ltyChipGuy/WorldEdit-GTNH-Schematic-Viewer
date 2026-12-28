@@ -81,9 +81,12 @@ public class ClipboardMiniRenderer {
         int sx = snapshot.getSizeX();
         int sy = snapshot.getSizeY();
         int sz = snapshot.getSizeZ();
-        int maxDim = Math.max(1, Math.max(sx, Math.max(sy, sz)));
         float clampedZoom = Math.max(0.45F, Math.min(4.0F, zoom));
-        double camDist = (maxDim * 1.85D) / clampedZoom;
+        double radius = Math.sqrt((double) sx * sx + (double) sy * sy + (double) sz * sz) * 0.5D;
+        double halfFovTan = Math.tan(Math.toRadians(35.0D) * 0.5D);
+        double aspect = (double) guiW / (double) Math.max(1, guiH);
+        double fitFactor = Math.min(1.0D, aspect);
+        double camDist = ((Math.max(0.5D, radius) / (halfFovTan * fitFactor)) * 1.18D) / clampedZoom;
 
         ScaledResolution sr = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
         int scale = sr.getScaleFactor();
@@ -105,10 +108,9 @@ public class ClipboardMiniRenderer {
 
             GL11.glMatrixMode(GL11.GL_PROJECTION);
             GL11.glLoadIdentity();
-            double aspect = (double) guiW / (double) Math.max(1, guiH);
-            double zNear = 0.1D;
-            double zFar = Math.max(500.0D, camDist + maxDim * 4.0D);
-            double top = zNear * Math.tan(Math.toRadians(35.0D) * 0.5D);
+            double zNear = Math.max(0.1D, camDist * 0.02D);
+            double zFar = Math.max(500.0D, camDist + radius * 4.0D + 16.0D);
+            double top = zNear * halfFovTan;
             double right = top * aspect;
             GL11.glFrustum(-right, right, -top, top, zNear, zFar);
 
@@ -150,6 +152,8 @@ public class ClipboardMiniRenderer {
             GL11.glColor4f(0.28F, 0.88F, 1.0F, 0.50F);
             drawBounds(Tessellator.instance, sx, sy, sz);
         } finally {
+            // Clear depth inside the scissored viewport so GUI overlays (Spin button, hint label) never get clipped.
+            GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
             GL11.glDisable(GL11.GL_SCISSOR_TEST);
             GL11.glMatrixMode(GL11.GL_MODELVIEW);
             GL11.glPopMatrix();

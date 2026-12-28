@@ -30,6 +30,7 @@ import org.lwjgl.input.Mouse;
 import com.sk89q.worldedit.forge.preview.SchematicFileEntry;
 import com.sk89q.worldedit.forge.preview.client.ClientClipboardManager;
 import com.sk89q.worldedit.forge.preview.client.ClientPreviewManager;
+import com.sk89q.worldedit.forge.preview.client.ClientSelectionManager;
 import com.sk89q.worldedit.session.PreviewSyncHandler;
 
 /**
@@ -80,6 +81,8 @@ public class GuiSchematicBrowser extends GuiScreen {
     private int lastClickedIndex = -1;
     private boolean renameMode = false;
     private String renameOriginalName = "";
+    private String armedOverwriteTarget = null;
+    private String pendingSelectAfterRename = null;
 
     @Override
     @SuppressWarnings("unchecked")
@@ -207,12 +210,19 @@ public class GuiSchematicBrowser extends GuiScreen {
         }
 
         selectedIndex = -1;
-        if (previousSelected != null) {
+        String selectTarget = pendingSelectAfterRename != null ? pendingSelectAfterRename : previousSelected;
+        if (selectTarget != null) {
+            String targetNorm = ClientClipboardManager.normalizeSchemName(selectTarget);
             for (int i = 0; i < filteredEntries.size(); i++) {
-                if (filteredEntries.get(i)
-                    .getRelativeName()
-                    .equals(previousSelected)) {
+                String candidate = filteredEntries.get(i)
+                    .getRelativeName();
+                if (candidate.equals(selectTarget)
+                    || (pendingSelectAfterRename != null && ClientClipboardManager.normalizeSchemName(candidate)
+                        .equals(targetNorm))) {
                     selectedIndex = i;
+                    if (pendingSelectAfterRename != null) {
+                        pendingSelectAfterRename = null;
+                    }
                     break;
                 }
             }
@@ -220,7 +230,7 @@ public class GuiSchematicBrowser extends GuiScreen {
         if (selectedIndex == -1 && !filteredEntries.isEmpty()) {
             selectedIndex = 0;
         }
-        clampScroll();
+        ensureSelectedVisible();
     }
 
     private void updateButtonStates() {
@@ -234,7 +244,8 @@ public class GuiSchematicBrowser extends GuiScreen {
         closeButton.visible = !renameMode;
 
         loadButton.enabled = manager.isSchematicsPermitted() && hasSel;
-        copySelButton.enabled = manager.hasSelection();
+        copySelButton.enabled = manager.hasSelection() || ClientSelectionManager.getInstance()
+            .hasDefinedServerSelection();
         renameButton.enabled = hasSel && ClientClipboardManager.getInstance()
             .canSaveSchematics();
         controlsButton.enabled = manager.hasActivePreview() || manager.isLoading();
@@ -300,7 +311,8 @@ public class GuiSchematicBrowser extends GuiScreen {
                 loadSelected();
                 break;
             case BTN_COPY_SEL:
-                if (manager.hasSelection()) {
+                if (manager.hasSelection() || ClientSelectionManager.getInstance()
+                    .hasDefinedServerSelection()) {
                     manager.copySelectionAndPreview();
                     manager.openGui(PreviewSyncHandler.GUI_CONTROL);
                 }
@@ -310,6 +322,7 @@ public class GuiSchematicBrowser extends GuiScreen {
                     renameOriginalName = filteredEntries.get(selectedIndex)
                         .getRelativeName();
                     renameMode = true;
+                    armedOverwriteTarget = null;
                     if (renameField != null) {
                         renameField.setText(renameOriginalName);
                         renameField.setFocused(true);
@@ -319,10 +332,11 @@ public class GuiSchematicBrowser extends GuiScreen {
                 }
                 break;
             case BTN_RENAME_CONFIRM:
-                submitRename();
+                submitRename(false);
                 break;
             case BTN_RENAME_CANCEL:
                 renameMode = false;
+                armedOverwriteTarget = null;
                 if (renameField != null) renameField.setFocused(false);
                 if (searchField != null) searchField.setFocused(true);
                 updateButtonStates();
@@ -340,9 +354,10 @@ public class GuiSchematicBrowser extends GuiScreen {
         }
     }
 
-    private void submitRename() {
+    private void submitRename(boolean fromEnter) {
         if (renameField == null) {
             renameMode = false;
+            armedOverwriteTarget = null;
             return;
         }
         String newName = renameField.getText()
@@ -350,15 +365,21 @@ public class GuiSchematicBrowser extends GuiScreen {
         if (newName.isEmpty()) {
             return;
         }
-        boolean same = ClientClipboardManager.normalizeSchemName(newName)
-            .equals(ClientClipboardManager.normalizeSchemName(renameOriginalName));
+        ClientClipboardManager clipMgr = ClientClipboardManager.getInstance();
+        String normNew = ClientClipboardManager.normalizeSchemName(newName);
+        boolean same = normNew.equals(ClientClipboardManager.normalizeSchemName(renameOriginalName));
         if (!same) {
-            boolean overwrite = ClientClipboardManager.getInstance()
-                .schematicExists(newName);
-            ClientClipboardManager.getInstance()
-                .renameSchematic(renameOriginalName, newName, overwrite);
+            boolean overwrite = clipMgr.schematicExists(newName);
+            if (overwrite && fromEnter && !normNew.equals(armedOverwriteTarget)) {
+                armedOverwriteTarget = normNew;
+                updateButtonStates();
+                return;
+            }
+            pendingSelectAfterRename = newName;
+            clipMgr.renameSchematic(renameOriginalName, newName, overwrite);
         }
         renameMode = false;
+        armedOverwriteTarget = null;
         renameField.setFocused(false);
         if (searchField != null) searchField.setFocused(true);
         updateButtonStates();
@@ -381,16 +402,21 @@ public class GuiSchematicBrowser extends GuiScreen {
         if (renameMode && renameField != null) {
             if (keyCode == Keyboard.KEY_ESCAPE) {
                 renameMode = false;
+                armedOverwriteTarget = null;
                 renameField.setFocused(false);
                 if (searchField != null) searchField.setFocused(true);
                 updateButtonStates();
                 return;
             }
             if (keyCode == Keyboard.KEY_RETURN || keyCode == Keyboard.KEY_NUMPADENTER) {
-                submitRename();
+                submitRename(true);
                 return;
             }
+            String before = renameField.getText();
             renameField.textboxKeyTyped(typedChar, keyCode);
+            if (!before.equals(renameField.getText())) {
+                armedOverwriteTarget = null;
+            }
             updateButtonStates();
             return;
         }
@@ -567,6 +593,25 @@ public class GuiSchematicBrowser extends GuiScreen {
                 int thumbY = listTop + 1 + ((listHeight - 2 - thumbH) * scrollOffset) / maxScroll();
                 drawRect(trackX, thumbY, trackX + 4, thumbY + thumbH, 0xFF55AACC);
             }
+        }
+
+        if (renameMode) {
+            int bannerTop = listTop + listHeight - 15;
+            String next = renameField != null ? renameField.getText()
+                .trim() : "";
+            boolean changed = !next.isEmpty() && !ClientClipboardManager.normalizeSchemName(next)
+                .equals(ClientClipboardManager.normalizeSchemName(renameOriginalName));
+            boolean exists = changed && ClientClipboardManager.getInstance()
+                .schematicExists(next);
+            drawRect(listLeft, bannerTop, listLeft + listWidth, listTop + listHeight, 0xEE101620);
+            drawHorizontalLine(listLeft, listLeft + listWidth - 1, bannerTop, exists ? 0xFFFF5544 : 0xFF3A8FB7);
+            String msg = exists ? "\u00a7cFile exists! Click Overwrite! or Enter again"
+                : "\u00a7bRenaming '\u00a7f" + renameOriginalName + "\u00a7b' (Enter / Esc)";
+            this.fontRendererObj.drawStringWithShadow(
+                this.fontRendererObj.trimStringToWidth(msg, listWidth - 8),
+                listLeft + 4,
+                bannerTop + 4,
+                0xFFFFFF);
         }
 
         super.drawScreen(mouseX, mouseY, partialTicks);

@@ -193,6 +193,11 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         dirtyBrushes.clear();
         dirtyClipboardHistory.clear();
         capablePlayers.clear();
+        try {
+            WorldEdit.getInstance()
+                .getSessionManager()
+                .clearAllClipboardHistories();
+        } catch (Throwable ignored) {}
     }
 
     // ------------------------------------------------------------------ PreviewSyncHandler
@@ -532,6 +537,9 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         }
         // Session-only clipboard history resets immediately when leaving the world/server.
         try {
+            WorldEdit.getInstance()
+                .getSessionManager()
+                .clearClipboardHistory(uuid);
             LocalSession session = WorldEdit.getInstance()
                 .getSessionManager()
                 .findByName(event.player.getCommandSenderName());
@@ -1583,6 +1591,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
                     session.setClipboardName(entry.getName());
                     session.setActiveClipboardHistoryId(entry.getId());
                     dirtyClipboardHistory.add(uuid);
+                    dirtyBrushes.add(uuid);
                     openPreviewGui(player, PreviewSyncHandler.GUI_BRUSH);
                     break;
                 }

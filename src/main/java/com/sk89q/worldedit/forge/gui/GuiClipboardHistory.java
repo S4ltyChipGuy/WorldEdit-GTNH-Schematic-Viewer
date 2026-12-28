@@ -30,6 +30,7 @@ import org.lwjgl.input.Mouse;
 import com.sk89q.worldedit.forge.preview.PreviewSnapshot;
 import com.sk89q.worldedit.forge.preview.client.ClientClipboardManager;
 import com.sk89q.worldedit.forge.preview.client.ClientPreviewManager;
+import com.sk89q.worldedit.forge.preview.client.ClientSelectionManager;
 import com.sk89q.worldedit.forge.preview.client.ClipboardMiniRenderer;
 import com.sk89q.worldedit.forge.preview.net.PacketClipboardHistorySync.EntryMeta;
 import com.sk89q.worldedit.session.PreviewSyncHandler;
@@ -102,7 +103,9 @@ public class GuiClipboardHistory extends GuiScreen {
     private int lastClickedId = -1;
 
     private int inlineMode = 0; // 0=none, 1=save, 2=rename
+    private String armedOverwriteTarget = null;
     private boolean autoSpin = true;
+    private long lastFrameTimeNs = 0L;
     private float viewYaw = 35.0F;
     private float viewPitch = 24.0F;
     private float viewZoom = 1.0F;
@@ -198,6 +201,8 @@ public class GuiClipboardHistory extends GuiScreen {
             inlineCancelBtn = new GuiButton(BTN_INLINE_CANCEL, viewLeft + viewWidth - 40, row1Y + 11, 40, 18, "Back"));
 
         knownHistoryVersion = -1;
+        lastFrameTimeNs = 0L;
+        armedOverwriteTarget = null;
         ClientClipboardManager.getInstance()
             .requestSync();
         ClientPreviewManager.getInstance()
@@ -274,6 +279,35 @@ public class GuiClipboardHistory extends GuiScreen {
         scrollOffset = Math.max(0, Math.min(scrollOffset, maxScroll()));
     }
 
+    private void ensureSelectedVisible() {
+        int idx = -1;
+        for (int i = 0; i < filtered.size(); i++) {
+            if (filtered.get(i).id == selectedEntryId) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx < 0) {
+            clampScroll();
+            return;
+        }
+        if (idx < scrollOffset) {
+            scrollOffset = idx;
+        } else if (idx >= scrollOffset + visibleRows()) {
+            scrollOffset = idx - visibleRows() + 1;
+        }
+        clampScroll();
+    }
+
+    private boolean hasUnpinnedEntries(ClientClipboardManager mgr) {
+        for (EntryMeta e : mgr.getEntries()) {
+            if (!e.pinned) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void syncButtons() {
         ClientClipboardManager mgr = ClientClipboardManager.getInstance();
         ClientPreviewManager previewMgr = ClientPreviewManager.getInstance();
@@ -281,7 +315,8 @@ public class GuiClipboardHistory extends GuiScreen {
         boolean hasSel = sel != null;
         boolean inlineOpen = inlineMode != 0;
 
-        copyWandBtn.enabled = previewMgr.hasSelection();
+        copyWandBtn.enabled = previewMgr.hasSelection() || ClientSelectionManager.getInstance()
+            .hasDefinedServerSelection();
         spinBtn.displayString = autoSpin ? "\u00a7aSpin" : "Spin";
 
         previewBtn.visible = !inlineOpen;
@@ -299,8 +334,7 @@ public class GuiClipboardHistory extends GuiScreen {
         pinBtn.enabled = hasSel;
         pinBtn.displayString = (hasSel && sel.pinned) ? "\u00a7eUnpin" : "Pin";
         deleteBtn.enabled = hasSel;
-        clearBtn.enabled = !mgr.getEntries()
-            .isEmpty();
+        clearBtn.enabled = hasUnpinnedEntries(mgr);
 
         inlineConfirmBtn.visible = inlineOpen;
         inlineCancelBtn.visible = inlineOpen;
@@ -342,13 +376,15 @@ public class GuiClipboardHistory extends GuiScreen {
                 previewMgr.openGui(PreviewSyncHandler.GUI_BRUSH);
                 return;
             case BTN_COPY_WAND:
-                if (previewMgr.hasSelection()) {
+                if (previewMgr.hasSelection() || ClientSelectionManager.getInstance()
+                    .hasDefinedServerSelection()) {
                     previewMgr.copySelectionAndPreview();
                     previewMgr.openGui(PreviewSyncHandler.GUI_CONTROL);
                 }
                 return;
             case BTN_SPIN:
                 autoSpin = !autoSpin;
+                lastFrameTimeNs = System.nanoTime();
                 break;
             case BTN_PREVIEW_3D:
                 if (sel != null) {
@@ -364,6 +400,7 @@ public class GuiClipboardHistory extends GuiScreen {
             case BTN_SAVE_SCHEM:
                 if (sel != null) {
                     inlineMode = MODAL_SAVE;
+                    armedOverwriteTarget = null;
                     if (inlineField != null) {
                         inlineField.setText(ClientClipboardManager.sanitizeSuggestedName(sel.name));
                         inlineField.setFocused(true);
@@ -374,6 +411,7 @@ public class GuiClipboardHistory extends GuiScreen {
             case BTN_RENAME:
                 if (sel != null) {
                     inlineMode = MODAL_RENAME;
+                    armedOverwriteTarget = null;
                     if (inlineField != null) {
                         inlineField.setText(sel.name);
                         inlineField.setFocused(true);
@@ -388,16 +426,18 @@ public class GuiClipboardHistory extends GuiScreen {
                 if (sel != null) {
                     mgr.deleteEntry(sel.id);
                     selectedEntryId = -1;
+                    armedOverwriteTarget = null;
                 }
                 break;
             case BTN_CLEAR:
                 mgr.clearUnpinned();
                 break;
             case BTN_INLINE_CONFIRM:
-                submitInline(mgr, sel);
+                submitInline(mgr, sel, false);
                 break;
             case BTN_INLINE_CANCEL:
                 inlineMode = 0;
+                armedOverwriteTarget = null;
                 if (inlineField != null) inlineField.setFocused(false);
                 break;
             default:
@@ -406,9 +446,10 @@ public class GuiClipboardHistory extends GuiScreen {
         syncButtons();
     }
 
-    private void submitInline(ClientClipboardManager mgr, EntryMeta sel) {
+    private void submitInline(ClientClipboardManager mgr, EntryMeta sel, boolean fromEnter) {
         if (sel == null || inlineField == null) {
             inlineMode = 0;
+            armedOverwriteTarget = null;
             return;
         }
         String text = inlineField.getText()
@@ -418,11 +459,19 @@ public class GuiClipboardHistory extends GuiScreen {
         }
         if (inlineMode == MODAL_SAVE) {
             boolean overwrite = mgr.schematicExists(text);
+            if (overwrite && fromEnter) {
+                String norm = ClientClipboardManager.normalizeSchemName(text);
+                if (!norm.equals(armedOverwriteTarget)) {
+                    armedOverwriteTarget = norm;
+                    return;
+                }
+            }
             mgr.saveSchematic(sel.id, text, overwrite);
         } else if (inlineMode == MODAL_RENAME) {
             mgr.renameEntry(sel.id, text);
         }
         inlineMode = 0;
+        armedOverwriteTarget = null;
         inlineField.setFocused(false);
     }
 
@@ -431,16 +480,21 @@ public class GuiClipboardHistory extends GuiScreen {
         if (inlineMode != 0 && inlineField != null) {
             if (keyCode == Keyboard.KEY_ESCAPE) {
                 inlineMode = 0;
+                armedOverwriteTarget = null;
                 inlineField.setFocused(false);
                 syncButtons();
                 return;
             }
             if (keyCode == Keyboard.KEY_RETURN || keyCode == Keyboard.KEY_NUMPADENTER) {
-                submitInline(ClientClipboardManager.getInstance(), getSelectedMeta());
+                submitInline(ClientClipboardManager.getInstance(), getSelectedMeta(), true);
                 syncButtons();
                 return;
             }
+            String before = inlineField.getText();
             inlineField.textboxKeyTyped(typedChar, keyCode);
+            if (!before.equals(inlineField.getText())) {
+                armedOverwriteTarget = null;
+            }
             syncButtons();
             return;
         }
@@ -449,12 +503,62 @@ public class GuiClipboardHistory extends GuiScreen {
             return;
         }
         if (searchField != null && searchField.isFocused()) {
+            if (keyCode == Keyboard.KEY_DOWN || keyCode == Keyboard.KEY_UP) {
+                stepSelection(keyCode == Keyboard.KEY_DOWN ? 1 : -1);
+                return;
+            }
             searchField.textboxKeyTyped(typedChar, keyCode);
             refreshListIfNeeded();
             syncButtons();
             return;
         }
+        if (keyCode == Keyboard.KEY_DOWN) {
+            stepSelection(1);
+            return;
+        }
+        if (keyCode == Keyboard.KEY_UP) {
+            stepSelection(-1);
+            return;
+        }
+        if (keyCode == Keyboard.KEY_RETURN || keyCode == Keyboard.KEY_NUMPADENTER) {
+            EntryMeta sel = getSelectedMeta();
+            if (sel != null) {
+                ClientClipboardManager.getInstance()
+                    .previewInWorld(sel.id);
+                this.mc.displayGuiScreen(null);
+                return;
+            }
+        }
         super.keyTyped(typedChar, keyCode);
+    }
+
+    private void stepSelection(int delta) {
+        if (filtered.isEmpty()) {
+            return;
+        }
+        int curIdx = -1;
+        for (int i = 0; i < filtered.size(); i++) {
+            if (filtered.get(i).id == selectedEntryId) {
+                curIdx = i;
+                break;
+            }
+        }
+        int nextIdx = curIdx < 0 ? 0 : Math.max(0, Math.min(filtered.size() - 1, curIdx + delta));
+        EntryMeta next = filtered.get(nextIdx);
+        selectedEntryId = next.id;
+        armedOverwriteTarget = null;
+        ensureSelectedVisible();
+        ClientClipboardManager.getInstance()
+            .requestThumbIfNeeded(next.id);
+        syncButtons();
+    }
+
+    private boolean isPointInsideButton(GuiButton btn, int mx, int my) {
+        return btn != null && btn.visible
+            && mx >= btn.xPosition
+            && mx < btn.xPosition + btn.width
+            && my >= btn.yPosition
+            && my < btn.yPosition + btn.height;
     }
 
     @Override
@@ -463,8 +567,11 @@ public class GuiClipboardHistory extends GuiScreen {
         if (searchField != null) searchField.mouseClicked(mouseX, mouseY, mouseButton);
         if (inlineMode != 0 && inlineField != null) inlineField.mouseClicked(mouseX, mouseY, mouseButton);
 
-        // Inside 3D mini-viewport
-        if (mouseX >= viewLeft && mouseX < viewLeft + viewWidth && mouseY >= viewTop && mouseY < viewTop + viewHeight) {
+        // Inside 3D mini-viewport (ignore clicks on the Spin overlay button)
+        if (mouseX >= viewLeft && mouseX < viewLeft + viewWidth
+            && mouseY >= viewTop
+            && mouseY < viewTop + viewHeight
+            && !isPointInsideButton(spinBtn, mouseX, mouseY)) {
             if (mouseButton == 0) {
                 draggingView = true;
                 lastMouseX = mouseX;
@@ -499,6 +606,7 @@ public class GuiClipboardHistory extends GuiScreen {
                 lastClickedId = clicked.id;
                 lastClickTime = now;
                 inlineMode = 0;
+                armedOverwriteTarget = null;
                 ClientClipboardManager.getInstance()
                     .requestThumbIfNeeded(clicked.id);
                 syncButtons();
@@ -547,9 +655,12 @@ public class GuiClipboardHistory extends GuiScreen {
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
         refreshListIfNeeded();
-        if (autoSpin && !draggingView) {
-            viewYaw += 0.35F;
+        long nowNs = System.nanoTime();
+        if (lastFrameTimeNs != 0L && autoSpin && !draggingView) {
+            float dt = Math.min(0.1F, Math.max(0.0F, (nowNs - lastFrameTimeNs) / 1_000_000_000.0F));
+            viewYaw = (viewYaw + dt * 22.0F) % 360.0F;
         }
+        lastFrameTimeNs = nowNs;
 
         drawRect(panelLeft, panelTop, panelLeft + panelWidth, panelTop + panelHeight, 0xD812161E);
         drawHorizontalLine(panelLeft, panelLeft + panelWidth - 1, panelTop, 0xFFD99029);
@@ -642,16 +753,25 @@ public class GuiClipboardHistory extends GuiScreen {
         if (sel != null) {
             PreviewSnapshot thumb = mgr.getThumbnail(sel.id);
             if (thumb != null && thumb.isBlocksIncluded()) {
-                miniRenderer.render(
-                    this.mc,
-                    thumb,
-                    viewLeft + 1,
-                    viewTop + 1,
-                    viewWidth - 2,
-                    viewHeight - 2,
-                    viewYaw,
-                    viewPitch,
-                    viewZoom);
+                if (thumb.getNonAirBlockCount() == 0) {
+                    drawCenteredString(
+                        this.fontRendererObj,
+                        "Empty (all air)",
+                        viewLeft + viewWidth / 2,
+                        viewTop + viewHeight / 2 - 4,
+                        0x99AABB);
+                } else {
+                    miniRenderer.render(
+                        this.mc,
+                        thumb,
+                        viewLeft + 1,
+                        viewTop + 1,
+                        viewWidth - 2,
+                        viewHeight - 2,
+                        viewYaw,
+                        viewPitch,
+                        viewZoom);
+                }
             } else {
                 drawCenteredString(
                     this.fontRendererObj,
@@ -703,9 +823,13 @@ public class GuiClipboardHistory extends GuiScreen {
                 String txt = inlineField != null ? inlineField.getText()
                     .trim() : "";
                 boolean exists = !txt.isEmpty() && mgr.schematicExists(txt);
-                String lbl = exists ? "\u00a7cFile exists! Click Overwrite to replace:"
+                String lbl = exists ? "\u00a7cFile exists! Press Enter again or click Overwrite!"
                     : "Save raw copy as .schematic:";
-                this.fontRendererObj.drawStringWithShadow(lbl, viewLeft, labelY, exists ? 0xFF8866 : 0xFFD37A);
+                this.fontRendererObj.drawStringWithShadow(
+                    this.fontRendererObj.trimStringToWidth(lbl, viewWidth),
+                    viewLeft,
+                    labelY,
+                    exists ? 0xFF8866 : 0xFFD37A);
             } else {
                 this.fontRendererObj.drawStringWithShadow("Rename history entry:", viewLeft, labelY, 0x7FE3FF);
             }

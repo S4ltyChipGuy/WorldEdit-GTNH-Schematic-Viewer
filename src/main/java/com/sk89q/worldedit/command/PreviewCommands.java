@@ -70,6 +70,9 @@ public final class PreviewCommands {
                 .then(literal("browse", "Open the schematic browser GUI")
                         .executes(run("worldedit.schematic.load|worldedit.clipboard.load",
                                 c -> openGui(c.worldEdit(), c.player(), PreviewSyncHandler.GUI_BROWSER))))
+                .then(literal("clipboard", "Open the session clipboard history GUI")
+                        .executes(run(PREVIEW_PERM + "|worldedit.clipboard.copy",
+                                c -> openGui(c.worldEdit(), c.player(), PreviewSyncHandler.GUI_CLIPBOARD))))
                 .then(literal("here", "Move the active preview to your current position")
                         .executes(run(PREVIEW_PERM, c -> moveHere(c.worldEdit(), c.player(), c.session(), true))))
                 .then(literal("move", "Move the active preview by an offset").executes(Nodes.USAGE)

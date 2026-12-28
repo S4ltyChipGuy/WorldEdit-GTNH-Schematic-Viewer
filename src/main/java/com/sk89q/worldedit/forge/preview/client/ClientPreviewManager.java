@@ -539,6 +539,10 @@ public class ClientPreviewManager {
         PreviewNetwork.CHANNEL.sendToServer(new PacketRequestSchematicList());
     }
 
+    public void beginAwaitingPreview(String label) {
+        markAwaiting(label);
+    }
+
     public void loadSchematic(String filename) {
         markAwaiting("Loading preview...");
         PreviewNetwork.CHANNEL.sendToServer(new PacketLoadSchematic(filename));

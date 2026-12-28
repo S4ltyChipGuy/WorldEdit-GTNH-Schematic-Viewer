@@ -157,6 +157,10 @@ public class ClientSelectionManager {
         });
     }
 
+    public boolean hasDefinedServerSelection() {
+        return serverSnapshot != null && serverSnapshot.isDefined();
+    }
+
     // ------------------------------------------------------------------ Wand & Cursor Helpers
 
     public boolean isHoldingWand(@Nullable EntityPlayer player) {

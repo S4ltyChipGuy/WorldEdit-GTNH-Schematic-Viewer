@@ -4,9 +4,9 @@
 
 # WorldEdit GTNH — Schematic Viewer
 
-> **All standard [WorldEdit GTNH (`1.0.4`)](https://github.com/GTNewHorizons/worldedit-gtnh) features work identically**, plus a unified **`V`** interface featuring an **in-world 3D Schematic Viewer & Builder**, **Native Blocky Voxel 3D Selection CUI (`Shapes`)**, a **Searchable GTNH Block Picker (`19,549+` blocks)**, and a **Redesigned Live Brush Panel (`Brush`)** for Minecraft 1.7.10 / [GT New Horizons](https://github.com/GTNewHorizons/GT-New-Horizons-Modpack).
+> **All standard [WorldEdit GTNH (`1.0.4`)](https://github.com/GTNewHorizons/worldedit-gtnh) features work identically**, plus a unified 4-tab **`V`** interface featuring an **in-world 3D Schematic Viewer & Builder**, **Session Clipboard History & Interactive 3D Miniature Viewer (`Clipboard`)**, **Native Blocky Voxel 3D Selection CUI (`Shapes`)**, a **Searchable GTNH Block Picker (`19,549+` blocks)**, and a **Redesigned Live Brush Panel (`Brush`)** for Minecraft 1.7.10 / [GT New Horizons](https://github.com/GTNewHorizons/GT-New-Horizons-Modpack).
 
-Instead of pasting schematics blindly, juggling external selection mods, or memorizing modded block IDs, everything lives in one clean, lightweight 3-tab GUI — with full `//undo` support and sparse `16×16×16` storage for massive bases.
+Instead of pasting schematics blindly, losing earlier wand copies, juggling external selection mods, or memorizing modded block IDs, everything lives in one clean, lightweight 4-tab GUI — with full `//undo` support and sparse `16×16×16` storage for massive bases.
 
 Requires [GTNHLib](https://github.com/GTNewHorizons/GTNHLib).
 
@@ -14,21 +14,33 @@ Requires [GTNHLib](https://github.com/GTNewHorizons/GTNHLib).
 
 ## Download & Installation
 
-1. Go to [**Releases**](https://github.com/S4ltyChipGuy/WorldEdit-GTNH-Schematic-Viewer/releases/latest) and download the main mod JAR (e.g. **`worldedit-1.0.4-schematic-viewer.2.jar`**).
+1. Go to [**Releases**](https://github.com/S4ltyChipGuy/WorldEdit-GTNH-Schematic-Viewer/releases/latest) and download the main mod JAR (e.g. **`worldedit-1.0.4-schematic-viewer.3.jar`**).
    > Do **not** download `-dev`, `-dev-preshadow`, or `-sources` files.
 2. Replace any existing `worldedit-*.jar` in your GTNH `mods/` folder:
    - **Singleplayer:** install on your client.
-   - **Multiplayer:** install on **both client and server** (uses the `WEPreview` **protocol v5** network channel).
+   - **Multiplayer:** install on **both client and server** (uses the `WEPreview` **protocol v6** network channel).
 3. Place your `.schematic` files in `config/worldedit/schematics/` (configurable via `worldedit.cfg`).
 
 ---
 
-## Feature Tour — Unified 3-Tab GUI & New Visual Tools (`v1.0.4.2`)
+## Clipboard History, 3D Miniature Viewer & Schematic Management (`v1.0.4.3`)
 
-This tour walks through the core screens of `v1.0.4.2` in order (highlighting the main new tools without listing every single sub-panel).
+The unified GUI now includes a dedicated **`Clipboard`** tab (**`Schematic`** | **`Clipboard`** | **`Shapes`** | **`Brush`**) — also accessible directly via **`//preview clipboard`**:
+
+- **Session-only history:** Every completed `//copy`, `//cut`, and **`Copy Wand`** action is automatically tracked for your current play session (loaded `.schematic` files are **not** added). History clears automatically when you exit your world or disconnect from the server.
+- **Interactive 3D miniature viewport:** Preview any history entry right inside the GUI using real Minecraft block textures — drag to orbit, scroll to zoom, right-click to reset the camera, and toggle frame-rate-independent auto-**`Spin`**. Large copies are automatically downsampled to `<= 48×48×48` for smooth viewing.
+- **Quick actions & keyboard navigation:** Step through copies with `↑`/`↓` (`Enter` launches **`Preview 3D`**), double-click any row, or use 1-click **`Preview 3D`**, **`Use Brush`** (opens **`Brush`** pre-selected to **`Clipbrd`**), **`Rename`**, **`Pin`** (protected from eviction & `Clear`), **`Del`**, and **`Clear`** (removes unpinned entries only).
+- **Save raw copy to `.schematic`:** Click **`Save .schem`** in **`Clipboard`** (or **`Save`** in the preview controls panel) to export the **original un-rotated copy** (ignoring later preview rotations/flips) with a custom filename and a two-step **`Overwrite!`** confirmation guard (click **`Overwrite!`** or press `Enter` twice).
+- **Rename existing `.schematic` files:** Use the inline **`Rename`** button directly inside the **Schematic Browser**, complete with automatic re-selection and the same **`Overwrite!`** confirmation guard.
+
+---
+
+## Feature Tour — Unified GUI & Visual Tools
+
+This tour walks through the core screens (introduced in `v1.0.4.2`, now joined by the **`Clipboard`** tab in `v1.0.4.3`).
 
 ### 1. Unified Schematic Browser (`V` / `Shift+V`)
-Press **`Shift+V`** (or **`V`** when no preview is active) to open the **Schematic Browser**, now topped with the unified 3-tab bar (**`Schematic`** | **`Shapes`** | **`Brush`**). Browse all `.schematic` files in your folder with live search, file sizes (including massive bases like `CompleteBase_AntiGTNH_worldedit`), **`Refresh`**, and quick buttons for **`Load & Preview`**, **`Copy Wand`**, **`Clipboard`**, and **`Controls`**.
+Press **`Shift+V`** (or **`V`** when no preview is active) to open the **Schematic Browser**, topped with the unified tab bar (**`Schematic`** | **`Clipboard`** | **`Shapes`** | **`Brush`** in `v1.0.4.3`). Browse all `.schematic` files in your folder with live search, file sizes (including massive bases like `CompleteBase_AntiGTNH_worldedit`), **`Refresh`**, and quick buttons for **`Load & Preview`**, **`Copy Wand`**, **`Rename`** (`v1.0.4.3`), and **`Controls`**.
 
 ![1 — Unified Schematic Browser with Schematic, Shapes, and Brush tabs](docs/images/v1.0.4.2/01-unified-schematic-browser.png)
 
@@ -65,7 +77,7 @@ Switch to the **`Brush`** tab to configure any brush visually with automatic liv
 ### Workflow 1: Position, Transform & Build a Schematic
 
 #### Position, Rotate, Flip & Slice (`V` or `//preview gui`)
-After clicking **`Load & Preview`** in the Schematic Browser, the schematic appears in-world as a translucent 3D hologram with a cyan bounding box and a gold placement corner marker. Press **`V`** to nudge X/Y/Z (`±1` or `±10` with `Shift`), snap with **`Move Here`**, rotate/flip **in place**, slice by layer (`All` / `Single` / `<= Y`), adjust **Alpha**, or switch between **`Blocks`** and **`Wire`**.
+After clicking **`Load & Preview`** in the Schematic Browser, the schematic appears in-world as a translucent 3D hologram with a cyan bounding box and a gold placement corner marker. Press **`V`** to nudge X/Y/Z (`±1` or `±10` with `Shift`), snap with **`Move Here`**, rotate/flip **in place**, slice by layer (`All` / `Single` / `<= Y`), adjust **Alpha**, switch between **`Blocks`** and **`Wire`**, or **`Save`** the raw copy as a `.schematic`.
 
 ![In-World 3D Hologram Preview & Control Panel](docs/images/schematic-viewer/02-hologram-preview-controls.png)
 
@@ -79,7 +91,7 @@ Toggle **`-a`** (skip air blocks) and **`-s`** (select built area afterwards) if
 ### Workflow 2: Copy Any Section with the Wand & Reposition Visually
 
 #### Step 1 — Select with `//wand` & Copy (`Copy Wand` or `//copy`)
-Select two corners with the WorldEdit wand (`//wand`), then click **`Copy Wand`** in the Schematic Browser (`Shift+V`) or run **`//copy`** / **`//cut`**. The copied area activates automatically as a live 3D preview.
+Select two corners with the WorldEdit wand (`//wand`), then click **`Copy Wand`** in the Schematic Browser (`Shift+V`) or **`Clipboard`** tab, or run **`//copy`** / **`//cut`**. The copied area is added to your session history and activates automatically as a live 3D preview.
 
 ![Wand Selection and Copy Wand](docs/images/schematic-viewer/04-wand-copy-selection.png)
 
@@ -100,7 +112,7 @@ Click **`BUILD`** (or run `//build [-as]`) to paste the copied structure at the 
 ### Keybinds
 | Keybind | Action |
 |---|---|
-| **`V`** | Open Preview Controls (when a preview/clipboard is active) or the unified 3-tab GUI |
+| **`V`** | Open Preview Controls (when a preview/clipboard is active) or the unified 4-tab GUI |
 | **`Shift + V`** | Open the Schematic Browser directly |
 | *Toggle Preview* (unbound by default) | Show/hide the active hologram without clearing it (configurable in Minecraft Controls → *WorldEdit*) |
 
@@ -109,6 +121,7 @@ Click **`BUILD`** (or run `//build [-as]`) to paste the copied structure at the 
 |---|---|
 | [`//preview`](docs/commands/preview.md) (`//prev`) | Toggle preview on/off, or open the browser when clipboard is empty |
 | `//preview browse` / `//preview gui` | Open the Schematic Browser or Control Panel |
+| `//preview clipboard` | Open the session-only Clipboard History & 3D Miniature Viewer |
 | `//preview here` | Snap the preview's minimum corner to your current position |
 | `//preview move <dx> <dy> <dz>` | Shift the preview by relative block offsets |
 | `//preview pos <x> <y> <z>` | Set the preview's minimum corner to exact world coordinates |
@@ -125,6 +138,8 @@ All options under `preview` and `cui` are reloadable with `/we reload`:
 | `autoPreviewOnCopy` | `true` | Automatically activate the 3D preview after `//copy` or `//cut` |
 | `maxPreviewBlocks` | `67108864` | Maximum **non-air** block count sent as full 3D blocks (`0` = unlimited, up to **1B** bounding-box volume via sparse sections); larger schematics fall back to wireframe |
 | `defaultOpacity` | `70` | Default hologram opacity percentage (`20`–`100`) |
+| `maxClipboardHistory` | `15` | Maximum unpinned wand-copy entries kept per play session |
+| `maxClipboardHistoryBlocks` | `16777216` | Maximum total unpinned non-air blocks kept in session clipboard history (`0` = unlimited) |
 
 #### `cui`
 | Option | Default | Description |
@@ -139,8 +154,8 @@ All options under `preview` and `cui` are reloadable with `/we reload`:
 | `brushGhostOpacity` | `55` | Default opacity percentage (`15`–`95`) for translucent ghost blocks in the live brush preview |
 
 ### Performance & Modded GTNH Compatibility
-- **Huge bases (`200×200×200` to `600×600×600+`):** sparse `16×16×16` section storage + Codec v2 (`WEPreview` v5) skips empty air sections completely in RAM, on the wire, and during meshing, supporting up to **1 billion** bounding-box volume and `32,768` non-empty sections.
-- **Cleaner in-world visuals:** real 3D block previews for `ClipboardBrush` (`PacketBrushClipboard`, up to `262,144` non-air blocks), per-side fallback textures (`block.getIcon(side, meta)`) for GTNH modded blocks whose custom renderer fails without a `TileEntity`, subtle `GHOST_GRID` outlines, and automatic hiding of Selection CUI over active schematic previews when not holding the wand.
+- **Huge bases (`200×200×200` to `600×600×600+`):** sparse `16×16×16` section storage + Codec v2 (`WEPreview` v6) skips empty air sections completely in RAM, on the wire, and during meshing, supporting up to **1 billion** bounding-box volume and `32,768` non-empty sections.
+- **Cleaner in-world visuals:** real 3D block previews for `ClipboardBrush` (`PacketBrushClipboard`, up to `262,144` non-air blocks, tick-drain restored in `v1.0.4.3`), per-side fallback textures (`block.getIcon(side, meta)`) for GTNH modded blocks whose custom renderer fails without a `TileEntity`, subtle `GHOST_GRID` outlines, and automatic hiding of Selection CUI over active schematic previews when not holding the wand.
 - **EndlessIDs & dedicated-server safe:** full 24-bit block ID + 16-bit metadata support, modded rotation hooks, and zero client/OpenGL references in server/common classes.
 
 ---
