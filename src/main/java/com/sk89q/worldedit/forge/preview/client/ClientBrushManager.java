@@ -31,6 +31,7 @@ import java.util.logging.Logger;
 import javax.annotation.Nullable;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -264,17 +265,10 @@ public class ClientBrushManager {
             Math.max(5.0D, entry.getRange()),
             Math.max(128.0D, mc.gameSettings.renderDistanceChunks * 16.0D + 32.0D));
 
-        double posX = player.lastTickPosX + (player.posX - player.lastTickPosX) * partialTicks;
-        double posZ = player.lastTickPosZ + (player.posZ - player.lastTickPosZ) * partialTicks;
-        double feetY = player.boundingBox != null ? player.boundingBox.minY : (player.posY - player.yOffset);
-        double eyeY = feetY + player.getEyeHeight();
-
-        Vec3 look = player.getLook(partialTicks);
-        Vec3 start = Vec3.createVectorHelper(posX, eyeY, posZ);
-        Vec3 end = Vec3.createVectorHelper(
-            posX + look.xCoord * maxDist,
-            eyeY + look.yCoord * maxDist,
-            posZ + look.zCoord * maxDist);
+        EntityLivingBase view = mc.renderViewEntity != null ? mc.renderViewEntity : player;
+        Vec3 start = view.getPosition(partialTicks);
+        Vec3 look = view.getLook(partialTicks);
+        Vec3 end = start.addVector(look.xCoord * maxDist, look.yCoord * maxDist, look.zCoord * maxDist);
 
         MovingObjectPosition hit = mc.theWorld.rayTraceBlocks(start, end, true);
         if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK) {

@@ -24,6 +24,7 @@ import java.util.logging.Logger;
 import javax.annotation.Nullable;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -236,24 +237,29 @@ public class ClientSelectionManager {
     }
 
     private void computeSmartCursorTarget(Minecraft mc, float partialTicks) {
+        if (mc.objectMouseOver != null && mc.objectMouseOver.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK) {
+            lastCursorX = mc.objectMouseOver.blockX;
+            lastCursorY = mc.objectMouseOver.blockY;
+            lastCursorZ = mc.objectMouseOver.blockZ;
+            return;
+        }
         EntityPlayer player = mc.thePlayer;
-        double posX = player.lastTickPosX + (player.posX - player.lastTickPosX) * partialTicks;
-        double posZ = player.lastTickPosZ + (player.posZ - player.lastTickPosZ) * partialTicks;
-        double feetY = player.boundingBox != null ? player.boundingBox.minY : (player.posY - player.yOffset);
-        double eyeY = feetY + player.getEyeHeight();
-
-        Vec3 look = player.getLook(partialTicks);
-        Vec3 start = Vec3.createVectorHelper(posX, eyeY, posZ);
-        Vec3 end = Vec3.createVectorHelper(
-            posX + look.xCoord * CURSOR_RAY_DISTANCE,
-            eyeY + look.yCoord * CURSOR_RAY_DISTANCE,
-            posZ + look.zCoord * CURSOR_RAY_DISTANCE);
+        EntityLivingBase view = mc.renderViewEntity != null ? mc.renderViewEntity : player;
+        Vec3 start = view.getPosition(partialTicks);
+        Vec3 look = view.getLook(partialTicks);
+        Vec3 end = start.addVector(
+            look.xCoord * CURSOR_RAY_DISTANCE,
+            look.yCoord * CURSOR_RAY_DISTANCE,
+            look.zCoord * CURSOR_RAY_DISTANCE);
         MovingObjectPosition hit = mc.theWorld.rayTraceBlocks(start, end, false);
         if (hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK) {
             lastCursorX = hit.blockX;
             lastCursorY = hit.blockY;
             lastCursorZ = hit.blockZ;
         } else {
+            double posX = player.lastTickPosX + (player.posX - player.lastTickPosX) * partialTicks;
+            double posZ = player.lastTickPosZ + (player.posZ - player.lastTickPosZ) * partialTicks;
+            double feetY = player.boundingBox != null ? player.boundingBox.minY : (player.posY - player.yOffset);
             lastCursorX = MathHelper.floor_double(posX);
             lastCursorY = MathHelper.floor_double(feetY);
             lastCursorZ = MathHelper.floor_double(posZ);

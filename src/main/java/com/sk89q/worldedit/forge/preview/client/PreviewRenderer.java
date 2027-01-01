@@ -28,12 +28,14 @@ import java.util.logging.Logger;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
+import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.RenderBlocks;
 import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.culling.Frustrum;
 import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.util.Vec3;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
 
@@ -113,8 +115,18 @@ public class PreviewRenderer {
 
         if (manager.getRenderMode() == ClientPreviewManager.RenderMode.BLOCKS && snapshot.isBlocksIncluded()
             && !sections.isEmpty()) {
-            Frustrum frustum = new Frustrum();
-            frustum.setPosition(camX, camY, camZ);
+            Frustrum frustum = null;
+            if (sections.size() > 64) {
+                Frustrum candidate = new Frustrum();
+                candidate.setPosition(camX, camY, camZ);
+                Vec3 look = view.getLook(event.partialTicks);
+                double px = camX + look.xCoord * 4.0D;
+                double py = camY + look.yCoord * 4.0D;
+                double pz = camZ + look.zCoord * 4.0D;
+                if (candidate.isBoxInFrustum(px - 2.0D, py - 2.0D, pz - 2.0D, px + 2.0D, py + 2.0D, pz + 2.0D)) {
+                    frustum = candidate;
+                }
+            }
             double maxRenderDist = Math.max(64.0D, mc.gameSettings.renderDistanceChunks * 16.0D + 32.0D);
             double maxDistSq = maxRenderDist * maxRenderDist;
 
@@ -142,8 +154,7 @@ public class PreviewRenderer {
                     originWorldY,
                     originWorldZ);
             } catch (Throwable t) {
-                logger.log(Level.WARNING, "Failed while rendering schematic preview hologram", t);
-                disposeSections();
+                logger.log(Level.FINE, "Transient error while rendering schematic preview hologram", t);
             }
         } else {
             lastInRangeTotal = 0;
@@ -339,6 +350,7 @@ public class PreviewRenderer {
             if (section.distanceSqTo(localCamX, localCamY, localCamZ) > maxDistSq) {
                 continue;
             }
+            section.invalidateListIfMissing();
             inRangeTotal++;
             if (!section.isDirty()) {
                 inRangeReady++;
@@ -347,7 +359,7 @@ public class PreviewRenderer {
             double minX = originWorldX + section.getOriginX();
             double minY = originWorldY + section.getOriginY();
             double minZ = originWorldZ + section.getOriginZ();
-            if (frustum.isBoxInFrustum(
+            if (frustum == null || frustum.isBoxInFrustum(
                 minX,
                 minY,
                 minZ,
@@ -391,7 +403,11 @@ public class PreviewRenderer {
         long deadline = System.nanoTime() + budgetNanos;
         int compiled = 0;
         for (PreviewRenderSection section : targetList) {
-            section.compile(cachedBlockAccess, cachedRenderBlocks, brokenRenderBlockIds);
+            try {
+                section.compile(cachedBlockAccess, cachedRenderBlocks, brokenRenderBlockIds);
+            } catch (Throwable t) {
+                logger.log(Level.FINE, "Failed compiling schematic preview section", t);
+            }
             compiled++;
             if (!section.isDirty()) {
                 lastInRangeReady++;
@@ -416,7 +432,7 @@ public class PreviewRenderer {
             double minX = originWorldX + section.getOriginX();
             double minY = originWorldY + section.getOriginY();
             double minZ = originWorldZ + section.getOriginZ();
-            if (frustum.isBoxInFrustum(
+            if (frustum == null || frustum.isBoxInFrustum(
                 minX,
                 minY,
                 minZ,
@@ -431,35 +447,52 @@ public class PreviewRenderer {
             return;
         }
 
-        mc.getTextureManager()
-            .bindTexture(TextureMap.locationBlocksTexture);
-
+        boolean hasGL14 = GLContext.getCapabilities().OpenGL14;
         GL11.glPushMatrix();
         GL11.glPushAttrib(
             GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_POLYGON_BIT);
         try {
             GL11.glTranslated(originWorldX - camX, originWorldY - camY, originWorldZ - camZ);
+
+            OpenGlHelper.setActiveTexture(OpenGlHelper.lightmapTexUnit);
+            GL11.glDisable(GL11.GL_TEXTURE_2D);
+            OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            mc.getTextureManager()
+                .bindTexture(TextureMap.locationBlocksTexture);
+            GL11.glTexEnvi(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_MODULATE);
+
             RenderHelper.disableStandardItemLighting();
-
-            float opacity = manager.getOpacity();
-            boolean useConstantAlpha = opacity < 0.99F && GLContext.getCapabilities().OpenGL14;
-
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glDisable(GL11.GL_FOG);
+            GL11.glDisable(GL11.GL_CULL_FACE);
+            GL11.glShadeModel(GL11.GL_SMOOTH);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glDepthFunc(GL11.GL_LEQUAL);
             GL11.glEnable(GL11.GL_ALPHA_TEST);
             GL11.glAlphaFunc(GL11.GL_GREATER, 0.1F);
+            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+
+            float opacity = manager.getOpacity();
+            boolean useConstantAlpha = opacity < 0.99F && hasGL14;
 
             if (useConstantAlpha) {
                 // Depth pre-pass prevents overlapping internal hologram faces from blending over each other.
+                GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
+                GL11.glPolygonOffset(0.0F, 0.0F);
                 GL11.glDisable(GL11.GL_BLEND);
                 GL11.glColorMask(false, false, false, false);
                 GL11.glDepthMask(true);
+                GL11.glDepthFunc(GL11.GL_LEQUAL);
                 renderSectionPass(visibleSections, 0);
 
                 GL11.glColorMask(true, true, true, true);
                 GL11.glDepthMask(false);
                 GL11.glDepthFunc(GL11.GL_LEQUAL);
                 GL11.glEnable(GL11.GL_BLEND);
+                OpenGlHelper
+                    .glBlendFunc(GL11.GL_CONSTANT_ALPHA, GL11.GL_ONE_MINUS_CONSTANT_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
                 GL14.glBlendColor(1.0F, 1.0F, 1.0F, opacity);
-                GL11.glBlendFunc(GL11.GL_CONSTANT_ALPHA, GL11.GL_ONE_MINUS_CONSTANT_ALPHA);
                 GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
                 GL11.glPolygonOffset(-1.0F, -1.0F);
                 renderSectionPass(visibleSections, 0);
@@ -473,7 +506,7 @@ public class PreviewRenderer {
                 renderSectionPass(visibleSections, 0);
 
                 GL11.glEnable(GL11.GL_BLEND);
-                GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+                OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
                 GL11.glDepthMask(false);
                 renderSectionPass(visibleSections, 1);
             }
@@ -482,8 +515,17 @@ public class PreviewRenderer {
             GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
             GL11.glColorMask(true, true, true, true);
             GL11.glDepthMask(true);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
             GL11.glDepthFunc(GL11.GL_LEQUAL);
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glEnable(GL11.GL_CULL_FACE);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+            if (hasGL14) {
+                GL14.glBlendColor(1.0F, 1.0F, 1.0F, 1.0F);
+            }
+            OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+            GL11.glDisable(GL11.GL_BLEND);
+            OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit);
             GL11.glPopAttrib();
             GL11.glPopMatrix();
         }
@@ -497,6 +539,7 @@ public class PreviewRenderer {
 
     private void renderWireframeOverlays(PreviewSnapshot snapshot, ClientPreviewManager manager, double camX,
         double camY, double camZ, double originWorldX, double originWorldY, double originWorldZ) {
+        boolean hasGL14 = GLContext.getCapabilities().OpenGL14;
         GL11.glPushMatrix();
         GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_LINE_BIT);
         try {
@@ -553,7 +596,19 @@ public class PreviewRenderer {
             }
         } finally {
             GL11.glLineWidth(1.0F);
+            GL11.glColorMask(true, true, true, true);
             GL11.glDepthMask(true);
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            GL11.glDepthFunc(GL11.GL_LEQUAL);
+            GL11.glEnable(GL11.GL_CULL_FACE);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+            if (hasGL14) {
+                GL14.glBlendColor(1.0F, 1.0F, 1.0F, 1.0F);
+            }
+            OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+            GL11.glDisable(GL11.GL_BLEND);
+            OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit);
             GL11.glPopAttrib();
             GL11.glPopMatrix();
         }

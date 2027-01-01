@@ -90,10 +90,10 @@ public class GuiSchematicBrowser extends GuiScreen {
         Keyboard.enableRepeatEvents(true);
         this.buttonList.clear();
 
-        panelWidth = Math.min(368, this.width - 16);
-        panelHeight = Math.min(242, this.height - 16);
-        panelLeft = (this.width - panelWidth) / 2;
-        panelTop = (this.height - panelHeight) / 2;
+        panelWidth = Math.min(356, this.width - 12);
+        panelHeight = Math.min(242, this.height - 12);
+        panelLeft = 6;
+        panelTop = Math.max(4, (this.height - panelHeight) / 2);
 
         // Top 4-tab bar: [Schematic] | [Clipboard] | [Shapes] | [Brush]
         int tabW = (panelWidth - 28) / 4;

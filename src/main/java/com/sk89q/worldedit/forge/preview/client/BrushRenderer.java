@@ -28,6 +28,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.renderer.GLAllocation;
+import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.RenderBlocks;
 import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.Tessellator;
@@ -84,6 +85,7 @@ public class BrushRenderer {
     private BrushSnapshot.Entry lastEntry;
     private String lastCacheKey;
     private int lastMaxSurface = -1;
+    private float lastCompiledOpacity = -1.0F;
     private VoxelShell cachedShell = VoxelShell.EMPTY;
     private boolean cachedHasTextureList = false;
     private int displayListBase = -1;
@@ -137,16 +139,24 @@ public class BrushRenderer {
         disposeClipSections();
 
         int maxSurface = WorldEditConfig.Cui.maxVoxelSurfaceBlocks;
-        if (entry != lastEntry || maxSurface != lastMaxSurface) {
+        float opacity = manager.getGhostOpacity();
+        if (hasLists && (displayListBase <= 0 || !GL11.glIsList(displayListBase))) {
+            hasLists = false;
+            displayListBase = -1;
+            lastCacheKey = null;
+        }
+        boolean opacityChanged = Math.abs(opacity - lastCompiledOpacity) > 0.005F;
+        if (entry != lastEntry || maxSurface != lastMaxSurface || opacityChanged || lastCacheKey == null) {
             String cacheKey = entry.getGeometryCacheKey();
             lastEntry = entry;
-            if (!cacheKey.equals(lastCacheKey) || maxSurface != lastMaxSurface) {
+            if (!cacheKey.equals(lastCacheKey) || maxSurface != lastMaxSurface || opacityChanged) {
                 lastCacheKey = cacheKey;
                 lastMaxSurface = maxSurface;
+                lastCompiledOpacity = opacity;
                 try {
                     SelectionSnapshot rel = entry.toRelativeSelectionSnapshot();
                     cachedShell = rel.isDefined() ? VoxelShellBuilder.build(rel, maxSurface) : VoxelShell.EMPTY;
-                    compileLists(entry, cachedShell);
+                    compileLists(entry, cachedShell, opacity);
                 } catch (Throwable t) {
                     logger.log(Level.WARNING, "Failed to rebuild brush voxel preview", t);
                     disposeLists();
@@ -169,6 +179,7 @@ public class BrushRenderer {
         float r = rgb[0];
         float g = rgb[1];
         float b = rgb[2];
+        boolean hasGL14 = GLContext.getCapabilities().OpenGL14;
 
         GL11.glPushMatrix();
         GL11.glPushAttrib(
@@ -179,42 +190,44 @@ public class BrushRenderer {
         try {
             GL11.glTranslated(target.x - camX, target.y - camY, target.z - camZ);
             GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glDisable(GL11.GL_FOG);
             GL11.glDisable(GL11.GL_CULL_FACE);
 
-            // 1) Translucent ghost block texture OR color-coded voxel tint
+            // 1) Translucent ghost block texture (baked vertex alpha, zero GL_CONSTANT_ALPHA quirk) OR voxel tint
             if (style == BrushVisualStyle.GHOST || style == BrushVisualStyle.GHOST_GRID) {
                 if (cachedHasTextureList) {
+                    OpenGlHelper.setActiveTexture(OpenGlHelper.lightmapTexUnit);
+                    GL11.glDisable(GL11.GL_TEXTURE_2D);
+                    OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit);
+                    GL11.glEnable(GL11.GL_TEXTURE_2D);
                     mc.getTextureManager()
                         .bindTexture(TextureMap.locationBlocksTexture);
-                    GL11.glEnable(GL11.GL_TEXTURE_2D);
+                    GL11.glTexEnvi(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_MODULATE);
+                    RenderHelper.disableStandardItemLighting();
+                    GL11.glDisable(GL11.GL_LIGHTING);
+                    GL11.glDisable(GL11.GL_FOG);
                     GL11.glEnable(GL11.GL_ALPHA_TEST);
                     GL11.glAlphaFunc(GL11.GL_GREATER, 0.1F);
                     GL11.glEnable(GL11.GL_DEPTH_TEST);
                     GL11.glDepthFunc(GL11.GL_LEQUAL);
+                    GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+
+                    // Depth pre-pass without polygon offset avoids depth mismatch against the color pass.
+                    GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
+                    GL11.glPolygonOffset(0.0F, 0.0F);
+                    GL11.glDisable(GL11.GL_BLEND);
+                    GL11.glColorMask(false, false, false, false);
+                    GL11.glDepthMask(true);
+                    GL11.glCallList(displayListBase);
+
+                    GL11.glColorMask(true, true, true, true);
+                    GL11.glDepthMask(false);
+                    GL11.glEnable(GL11.GL_BLEND);
+                    OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
                     GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
                     GL11.glPolygonOffset(-1.0F, -1.0F);
+                    GL11.glCallList(displayListBase);
 
-                    float opacity = manager.getGhostOpacity();
-                    if (GLContext.getCapabilities().OpenGL14) {
-                        // Depth pre-pass prevents overlapping internal ghost faces from compounding alpha.
-                        GL11.glDisable(GL11.GL_BLEND);
-                        GL11.glColorMask(false, false, false, false);
-                        GL11.glDepthMask(true);
-                        GL11.glCallList(displayListBase);
-
-                        GL11.glColorMask(true, true, true, true);
-                        GL11.glDepthMask(false);
-                        GL11.glEnable(GL11.GL_BLEND);
-                        GL14.glBlendColor(1.0F, 1.0F, 1.0F, opacity);
-                        GL11.glBlendFunc(GL11.GL_CONSTANT_ALPHA, GL11.GL_ONE_MINUS_CONSTANT_ALPHA);
-                        GL11.glCallList(displayListBase);
-                    } else {
-                        GL11.glDepthMask(false);
-                        GL11.glEnable(GL11.GL_BLEND);
-                        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-                        GL11.glColor4f(1.0F, 1.0F, 1.0F, opacity);
-                        GL11.glCallList(displayListBase);
-                    }
                     GL11.glPolygonOffset(0.0F, 0.0F);
                     GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
                 } else {
@@ -268,9 +281,15 @@ public class BrushRenderer {
             GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
             GL11.glDepthMask(true);
             GL11.glDepthFunc(GL11.GL_LEQUAL);
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             GL11.glEnable(GL11.GL_DEPTH_TEST);
             GL11.glEnable(GL11.GL_CULL_FACE);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            if (hasGL14) {
+                GL14.glBlendColor(1.0F, 1.0F, 1.0F, 1.0F);
+            }
+            OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+            GL11.glDisable(GL11.GL_BLEND);
+            OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit);
             GL11.glPopAttrib();
             GL11.glPopMatrix();
         }
@@ -294,10 +313,11 @@ public class BrushRenderer {
         double oy = target.y + entry.getClipOffsetY() - camY;
         double oz = target.z + entry.getClipOffsetZ() - camZ;
 
-        // Compile dirty sections lazily (fast budget)
+        // Compile dirty or invalidated sections lazily (fast budget)
         if (cachedClipAccess != null && cachedClipRenderBlocks != null) {
             long deadline = System.nanoTime() + 6L * 1000L * 1000L;
             for (PreviewRenderSection section : clipSections) {
+                section.invalidateListIfMissing();
                 if (section.isDirty()) {
                     try {
                         section.compile(cachedClipAccess, cachedClipRenderBlocks, brokenRenderBlockIds);
@@ -313,6 +333,7 @@ public class BrushRenderer {
 
         BrushVisualStyle style = manager.getVisualStyle();
         float opacity = manager.getGhostOpacity();
+        boolean hasGL14 = GLContext.getCapabilities().OpenGL14;
 
         GL11.glPushMatrix();
         GL11.glPushAttrib(
@@ -323,40 +344,59 @@ public class BrushRenderer {
         try {
             GL11.glTranslated(ox, oy, oz);
             GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glDisable(GL11.GL_FOG);
             GL11.glDisable(GL11.GL_CULL_FACE);
 
             if ((style == BrushVisualStyle.GHOST || style == BrushVisualStyle.GHOST_GRID) && !clipSections.isEmpty()) {
+                OpenGlHelper.setActiveTexture(OpenGlHelper.lightmapTexUnit);
+                GL11.glDisable(GL11.GL_TEXTURE_2D);
+                OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit);
+                GL11.glEnable(GL11.GL_TEXTURE_2D);
                 mc.getTextureManager()
                     .bindTexture(TextureMap.locationBlocksTexture);
-                GL11.glEnable(GL11.GL_TEXTURE_2D);
+                GL11.glTexEnvi(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_MODULATE);
+                RenderHelper.disableStandardItemLighting();
+                GL11.glDisable(GL11.GL_LIGHTING);
+                GL11.glDisable(GL11.GL_FOG);
                 GL11.glEnable(GL11.GL_ALPHA_TEST);
                 GL11.glAlphaFunc(GL11.GL_GREATER, 0.1F);
                 GL11.glEnable(GL11.GL_DEPTH_TEST);
                 GL11.glDepthFunc(GL11.GL_LEQUAL);
-                GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
-                GL11.glPolygonOffset(-1.0F, -1.0F);
-                RenderHelper.disableStandardItemLighting();
+                GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 
-                if (GLContext.getCapabilities().OpenGL14) {
+                if (hasGL14) {
+                    // Depth pre-pass (pass 0 only, polygon offset OFF) prevents internal overdraw.
+                    GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
+                    GL11.glPolygonOffset(0.0F, 0.0F);
                     GL11.glDisable(GL11.GL_BLEND);
                     GL11.glColorMask(false, false, false, false);
                     GL11.glDepthMask(true);
                     drawClipPass(0);
-                    drawClipPass(1);
 
                     GL11.glColorMask(true, true, true, true);
                     GL11.glDepthMask(false);
                     GL11.glEnable(GL11.GL_BLEND);
+                    OpenGlHelper.glBlendFunc(
+                        GL11.GL_CONSTANT_ALPHA,
+                        GL11.GL_ONE_MINUS_CONSTANT_ALPHA,
+                        GL11.GL_ONE,
+                        GL11.GL_ZERO);
                     GL14.glBlendColor(1.0F, 1.0F, 1.0F, opacity);
-                    GL11.glBlendFunc(GL11.GL_CONSTANT_ALPHA, GL11.GL_ONE_MINUS_CONSTANT_ALPHA);
+                    GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
+                    GL11.glPolygonOffset(-1.0F, -1.0F);
                     drawClipPass(0);
                     drawClipPass(1);
                 } else {
+                    GL11.glDisable(GL11.GL_BLEND);
+                    GL11.glColorMask(true, true, true, true);
+                    GL11.glDepthMask(true);
+                    GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
+                    GL11.glPolygonOffset(-1.0F, -1.0F);
+                    drawClipPass(0);
+
                     GL11.glDepthMask(false);
                     GL11.glEnable(GL11.GL_BLEND);
-                    GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-                    GL11.glColor4f(1.0F, 1.0F, 1.0F, opacity);
-                    drawClipPass(0);
+                    OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
                     drawClipPass(1);
                 }
                 GL11.glPolygonOffset(0.0F, 0.0F);
@@ -397,9 +437,15 @@ public class BrushRenderer {
             GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
             GL11.glDepthMask(true);
             GL11.glDepthFunc(GL11.GL_LEQUAL);
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             GL11.glEnable(GL11.GL_DEPTH_TEST);
             GL11.glEnable(GL11.GL_CULL_FACE);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            if (hasGL14) {
+                GL14.glBlendColor(1.0F, 1.0F, 1.0F, 1.0F);
+            }
+            OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+            GL11.glDisable(GL11.GL_BLEND);
+            OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit);
             GL11.glPopAttrib();
             GL11.glPopMatrix();
         }
@@ -626,20 +672,24 @@ public class BrushRenderer {
         }
     }
 
-    private void compileLists(BrushSnapshot.Entry entry, VoxelShell shell) {
+    private void compileLists(BrushSnapshot.Entry entry, VoxelShell shell, float opacity) {
         if (shell.count <= 0) {
             disposeLists();
             return;
         }
-        if (!hasLists) {
+        if (!hasLists || displayListBase <= 0 || !GL11.glIsList(displayListBase)) {
             displayListBase = GLAllocation.generateDisplayLists(3);
+            if (displayListBase <= 0) {
+                hasLists = false;
+                return;
+            }
             hasLists = true;
         }
 
         int stride = shell.stride;
         Tessellator tess = Tessellator.instance;
 
-        // List 0: textured ghost block quads
+        // List 0: textured ghost block quads (baked vertex alpha)
         cachedHasTextureList = false;
         if (entry.hasBlock() && entry.getBlockId() > 0) {
             try {
@@ -649,10 +699,14 @@ public class BrushRenderer {
                     IIcon[] icons = new IIcon[6];
                     boolean anyIcon = false;
                     for (int side = 0; side < 6; side++) {
-                        IIcon icon = block.getIcon(side, meta);
-                        icons[side] = icon;
-                        if (icon != null) {
-                            anyIcon = true;
+                        try {
+                            IIcon icon = block.getIcon(side, meta);
+                            icons[side] = icon;
+                            if (icon != null) {
+                                anyIcon = true;
+                            }
+                        } catch (Throwable ignored) {
+                            icons[side] = null;
                         }
                     }
                     if (anyIcon) {
@@ -678,7 +732,8 @@ public class BrushRenderer {
                                 icons,
                                 tr,
                                 tg,
-                                tb);
+                                tb,
+                                opacity);
                             if (++batch >= TESS_BATCH_SIZE) {
                                 tess.draw();
                                 tess.startDrawing(GL11.GL_QUADS);
@@ -740,10 +795,11 @@ public class BrushRenderer {
             hasLists = false;
         }
         cachedHasTextureList = false;
+        lastCompiledOpacity = -1.0F;
     }
 
     private static void emitTexturedFaces(Tessellator t, int bx, int by, int bz, int s, byte mask, IIcon[] icons,
-        float tr, float tg, float tb) {
+        float tr, float tg, float tb, float alpha) {
         double x0 = bx - EPS;
         double y0 = by - EPS;
         double z0 = bz - EPS;
@@ -753,7 +809,7 @@ public class BrushRenderer {
 
         if ((mask & VoxelShellBuilder.FACE_NEG_Y) != 0 && icons[0] != null) {
             IIcon ic = icons[0];
-            t.setColorOpaque_F(tr * 0.55F, tg * 0.55F, tb * 0.55F);
+            t.setColorRGBA_F(tr * 0.55F, tg * 0.55F, tb * 0.55F, alpha);
             t.addVertexWithUV(x0, y0, z0, ic.getMinU(), ic.getMinV());
             t.addVertexWithUV(x1, y0, z0, ic.getMaxU(), ic.getMinV());
             t.addVertexWithUV(x1, y0, z1, ic.getMaxU(), ic.getMaxV());
@@ -761,7 +817,7 @@ public class BrushRenderer {
         }
         if ((mask & VoxelShellBuilder.FACE_POS_Y) != 0 && icons[1] != null) {
             IIcon ic = icons[1];
-            t.setColorOpaque_F(tr, tg, tb);
+            t.setColorRGBA_F(tr, tg, tb, alpha);
             t.addVertexWithUV(x0, y1, z1, ic.getMinU(), ic.getMaxV());
             t.addVertexWithUV(x1, y1, z1, ic.getMaxU(), ic.getMaxV());
             t.addVertexWithUV(x1, y1, z0, ic.getMaxU(), ic.getMinV());
@@ -769,7 +825,7 @@ public class BrushRenderer {
         }
         if ((mask & VoxelShellBuilder.FACE_NEG_Z) != 0 && icons[2] != null) {
             IIcon ic = icons[2];
-            t.setColorOpaque_F(tr * 0.80F, tg * 0.80F, tb * 0.80F);
+            t.setColorRGBA_F(tr * 0.80F, tg * 0.80F, tb * 0.80F, alpha);
             t.addVertexWithUV(x1, y0, z0, ic.getMinU(), ic.getMaxV());
             t.addVertexWithUV(x0, y0, z0, ic.getMaxU(), ic.getMaxV());
             t.addVertexWithUV(x0, y1, z0, ic.getMaxU(), ic.getMinV());
@@ -777,7 +833,7 @@ public class BrushRenderer {
         }
         if ((mask & VoxelShellBuilder.FACE_POS_Z) != 0 && icons[3] != null) {
             IIcon ic = icons[3];
-            t.setColorOpaque_F(tr * 0.80F, tg * 0.80F, tb * 0.80F);
+            t.setColorRGBA_F(tr * 0.80F, tg * 0.80F, tb * 0.80F, alpha);
             t.addVertexWithUV(x0, y0, z1, ic.getMinU(), ic.getMaxV());
             t.addVertexWithUV(x1, y0, z1, ic.getMaxU(), ic.getMaxV());
             t.addVertexWithUV(x1, y1, z1, ic.getMaxU(), ic.getMinV());
@@ -785,7 +841,7 @@ public class BrushRenderer {
         }
         if ((mask & VoxelShellBuilder.FACE_NEG_X) != 0 && icons[4] != null) {
             IIcon ic = icons[4];
-            t.setColorOpaque_F(tr * 0.65F, tg * 0.65F, tb * 0.65F);
+            t.setColorRGBA_F(tr * 0.65F, tg * 0.65F, tb * 0.65F, alpha);
             t.addVertexWithUV(x0, y0, z0, ic.getMinU(), ic.getMaxV());
             t.addVertexWithUV(x0, y0, z1, ic.getMaxU(), ic.getMaxV());
             t.addVertexWithUV(x0, y1, z1, ic.getMaxU(), ic.getMinV());
@@ -793,7 +849,7 @@ public class BrushRenderer {
         }
         if ((mask & VoxelShellBuilder.FACE_POS_X) != 0 && icons[5] != null) {
             IIcon ic = icons[5];
-            t.setColorOpaque_F(tr * 0.65F, tg * 0.65F, tb * 0.65F);
+            t.setColorRGBA_F(tr * 0.65F, tg * 0.65F, tb * 0.65F, alpha);
             t.addVertexWithUV(x1, y0, z1, ic.getMinU(), ic.getMaxV());
             t.addVertexWithUV(x1, y0, z0, ic.getMaxU(), ic.getMaxV());
             t.addVertexWithUV(x1, y1, z0, ic.getMaxU(), ic.getMinV());

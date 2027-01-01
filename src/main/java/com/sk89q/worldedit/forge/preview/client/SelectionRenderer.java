@@ -23,6 +23,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.renderer.GLAllocation;
+import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
@@ -79,6 +80,11 @@ public class SelectionRenderer {
         }
 
         int maxSurface = WorldEditConfig.Cui.maxVoxelSurfaceBlocks;
+        if (hasLists && (displayListBase <= 0 || !GL11.glIsList(displayListBase))) {
+            hasLists = false;
+            displayListBase = -1;
+            lastSnapshot = null;
+        }
         if ((snap != lastSnapshot && !snap.equals(lastSnapshot)) || maxSurface != lastMaxSurface) {
             lastSnapshot = snap;
             lastMaxSurface = maxSurface;
@@ -164,6 +170,10 @@ public class SelectionRenderer {
             GL11.glDepthFunc(GL11.GL_LEQUAL);
             GL11.glEnable(GL11.GL_DEPTH_TEST);
             GL11.glEnable(GL11.GL_CULL_FACE);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            OpenGlHelper.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+            GL11.glDisable(GL11.GL_BLEND);
+            OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit);
             GL11.glPopAttrib();
             GL11.glPopMatrix();
         }

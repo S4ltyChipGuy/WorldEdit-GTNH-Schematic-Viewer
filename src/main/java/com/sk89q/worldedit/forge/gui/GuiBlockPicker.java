@@ -94,7 +94,7 @@ public class GuiBlockPicker extends GuiScreen {
         Keyboard.enableRepeatEvents(true);
         this.buttonList.clear();
 
-        left = (this.width - MODAL_WIDTH) / 2;
+        left = 6;
         top = Math.max(4, (this.height - MODAL_HEIGHT) / 2);
         gridLeft = left + (MODAL_WIDTH - COLS * SLOT_SIZE) / 2;
         gridTop = top + 50;
@@ -285,7 +285,6 @@ public class GuiBlockPicker extends GuiScreen {
 
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
-        drawRect(0, 0, this.width, this.height, 0x80000000);
         drawRect(left, top, left + MODAL_WIDTH, top + MODAL_HEIGHT, 0xEE12161E);
         drawHorizontalLine(left, left + MODAL_WIDTH - 1, top, 0xFFD99029);
         drawHorizontalLine(left, left + MODAL_WIDTH - 1, top + MODAL_HEIGHT - 1, 0xFFD99029);

@@ -119,10 +119,10 @@ public class GuiClipboardHistory extends GuiScreen {
         Keyboard.enableRepeatEvents(true);
         this.buttonList.clear();
 
-        panelWidth = Math.min(404, this.width - 12);
+        panelWidth = Math.min(396, this.width - 12);
         panelHeight = Math.min(258, this.height - 12);
-        panelLeft = (this.width - panelWidth) / 2;
-        panelTop = (this.height - panelHeight) / 2;
+        panelLeft = 6;
+        panelTop = Math.max(4, (this.height - panelHeight) / 2);
 
         // Top 4-tab bar: [Schematic] | [Clipboard] | [Shapes] | [Brush]
         int tabW = (panelWidth - 28) / 4;

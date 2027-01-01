@@ -105,6 +105,31 @@ public final class PreviewRenderSection {
         dirty = true;
     }
 
+    /**
+     * Marks this section dirty if its OpenGL display list was invalidated externally (e.g. F3+A, Angelica reload,
+     * or resource pack refresh).
+     */
+    public void invalidateListIfMissing() {
+        if (!dirty && (!skipPass[0] || !skipPass[1]) && (displayListBase <= 0 || !GL11.glIsList(displayListBase))) {
+            displayListBase = -1;
+            skipPass[0] = true;
+            skipPass[1] = true;
+            dirty = true;
+        }
+    }
+
+    private static void resetRenderBlocksState(RenderBlocks rb) {
+        rb.clearOverrideBlockTexture();
+        rb.renderAllFaces = false;
+        rb.flipTexture = false;
+        rb.uvRotateTop = 0;
+        rb.uvRotateBottom = 0;
+        rb.uvRotateEast = 0;
+        rb.uvRotateWest = 0;
+        rb.uvRotateNorth = 0;
+        rb.uvRotateSouth = 0;
+    }
+
     public void compile(PreviewBlockAccess access, RenderBlocks renderBlocks, Set<Integer> brokenRenderBlockIds) {
         dirty = false;
         skipPass[0] = true;
@@ -121,6 +146,7 @@ public final class PreviewRenderSection {
                 boolean hasMorePasses = false;
                 boolean listOpen = false;
                 boolean drewAny = false;
+                int lastCustomBlockId = -1;
                 Tessellator tess = Tessellator.instance;
 
                 try {
@@ -149,8 +175,12 @@ public final class PreviewRenderSection {
                                 }
 
                                 if (!listOpen) {
-                                    if (displayListBase < 0) {
+                                    if (displayListBase <= 0 || !GL11.glIsList(displayListBase)) {
                                         displayListBase = GLAllocation.generateDisplayLists(2);
+                                        if (displayListBase <= 0) {
+                                            dirty = true;
+                                            return;
+                                        }
                                     }
                                     listOpen = true;
                                     GL11.glNewList(displayListBase + pass, GL11.GL_COMPILE);
@@ -168,9 +198,23 @@ public final class PreviewRenderSection {
                                     continue;
                                 }
 
+                                if (renderType != 0) {
+                                    lastCustomBlockId = blockId;
+                                }
+
                                 try {
-                                    drewAny |= renderBlocks.renderBlockByRenderType(block, x, y, z);
+                                    boolean rendered = renderBlocks.renderBlockByRenderType(block, x, y, z);
+                                    resetRenderBlocksState(renderBlocks);
+                                    tess.setTranslation(0.0D, 0.0D, 0.0D);
+                                    if (rendered) {
+                                        drewAny = true;
+                                    } else if (renderType != 0 && (pass == 0 || !access.canRenderPaletteInPass(pIdx, 0))
+                                        && !access.isFullyOccluded(x, y, z)) {
+                                            drawFallbackCube(tess, block, snapshot.getPaletteBlockData(pIdx), x, y, z);
+                                            drewAny = true;
+                                        }
                                 } catch (Throwable t) {
+                                    resetRenderBlocksState(renderBlocks);
                                     brokenRenderBlockIds.add(blockId);
                                     try {
                                         tess.draw();
@@ -187,7 +231,21 @@ public final class PreviewRenderSection {
                     }
 
                     if (listOpen) {
-                        int bytes = tess.draw();
+                        int bytes;
+                        try {
+                            bytes = tess.draw();
+                        } catch (IllegalStateException e) {
+                            // A custom ISBRH prematurely ended the Tessellator; blacklist it and recompile next frame.
+                            if (lastCustomBlockId >= 0) {
+                                brokenRenderBlockIds.add(lastCustomBlockId);
+                            }
+                            tess.setTranslation(0.0D, 0.0D, 0.0D);
+                            GL11.glEndList();
+                            listOpen = false;
+                            skipPass[pass] = true;
+                            dirty = true;
+                            return;
+                        }
                         tess.setTranslation(0.0D, 0.0D, 0.0D);
                         GL11.glEndList();
                         listOpen = false;
@@ -208,12 +266,13 @@ public final class PreviewRenderSection {
                 }
             }
         } finally {
+            resetRenderBlocksState(renderBlocks);
             ForgeHooksClient.setWorldRendererRB(null);
         }
     }
 
     public void renderPass(int pass) {
-        if (displayListBase >= 0 && !skipPass[pass]) {
+        if (displayListBase > 0 && !skipPass[pass]) {
             GL11.glCallList(displayListBase + pass);
         }
     }

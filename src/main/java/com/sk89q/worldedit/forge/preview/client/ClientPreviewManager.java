@@ -196,6 +196,9 @@ public class ClientPreviewManager {
         helloSent = false;
         clientTasks.clear();
         activeSnapshot = null;
+        visible = true;
+        renderMode = RenderMode.BLOCKS;
+        layerMode = LayerMode.ALL;
         clearLoadingState();
         schematicListLoaded = false;
         schematics = Collections.emptyList();

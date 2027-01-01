@@ -27,6 +27,7 @@ import javax.annotation.Nullable;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ScaledResolution;
+import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.RenderBlocks;
 import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.Tessellator;
@@ -65,6 +66,7 @@ public class ClipboardMiniRenderer {
         if (blockAccess != null && renderBlocks != null) {
             long deadline = System.nanoTime() + COMPILE_BUDGET_NANOS;
             for (PreviewRenderSection section : sections) {
+                section.invalidateListIfMissing();
                 if (section.isDirty()) {
                     try {
                         section.compile(blockAccess, renderBlocks, brokenRenderBlockIds);
@@ -121,6 +123,14 @@ public class ClipboardMiniRenderer {
             GL11.glRotatef(yaw, 0.0F, 1.0F, 0.0F);
             GL11.glTranslated(-sx * 0.5D, -sy * 0.5D, -sz * 0.5D);
 
+            OpenGlHelper.setActiveTexture(OpenGlHelper.lightmapTexUnit);
+            GL11.glDisable(GL11.GL_TEXTURE_2D);
+            OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            mc.getTextureManager()
+                .bindTexture(TextureMap.locationBlocksTexture);
+            GL11.glTexEnvi(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_MODE, GL11.GL_MODULATE);
+
             RenderHelper.disableStandardItemLighting();
             GL11.glDisable(GL11.GL_LIGHTING);
             GL11.glDisable(GL11.GL_FOG);
@@ -133,9 +143,6 @@ public class ClipboardMiniRenderer {
             GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
 
             // Real block textures
-            mc.getTextureManager()
-                .bindTexture(TextureMap.locationBlocksTexture);
-            GL11.glEnable(GL11.GL_TEXTURE_2D);
             GL11.glDisable(GL11.GL_BLEND);
             for (PreviewRenderSection section : sections) {
                 section.renderPass(0);
@@ -155,6 +162,8 @@ public class ClipboardMiniRenderer {
             // Clear depth inside the scissored viewport so GUI overlays (Spin button, hint label) never get clipped.
             GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
             GL11.glDisable(GL11.GL_SCISSOR_TEST);
+            GL11.glEnable(GL11.GL_TEXTURE_2D);
+            OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit);
             GL11.glMatrixMode(GL11.GL_MODELVIEW);
             GL11.glPopMatrix();
             GL11.glMatrixMode(GL11.GL_PROJECTION);

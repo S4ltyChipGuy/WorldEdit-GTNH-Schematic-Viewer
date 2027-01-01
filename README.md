@@ -14,7 +14,7 @@ Requires [GTNHLib](https://github.com/GTNewHorizons/GTNHLib).
 
 ## Download & Installation
 
-1. Go to [**Releases**](https://github.com/S4ltyChipGuy/WorldEdit-GTNH-Schematic-Viewer/releases/latest) and download the main mod JAR (e.g. **`worldedit-1.0.4-schematic-viewer.3.jar`**).
+1. Go to [**Releases**](https://github.com/S4ltyChipGuy/WorldEdit-GTNH-Schematic-Viewer/releases/latest) and download the main mod JAR (e.g. **`worldedit-1.0.4-schematic-viewer.4.jar`**).
    > Do **not** download `-dev`, `-dev-preshadow`, or `-sources` files.
 2. Replace any existing `worldedit-*.jar` in your GTNH `mods/` folder:
    - **Singleplayer:** install on your client.
